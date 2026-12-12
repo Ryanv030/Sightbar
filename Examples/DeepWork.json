@@ -1,0 +1,7 @@
+{
+  "title": "Deep work",
+  "tint": "lavender",
+  "readings": ["focus", "clock", "tokens"],
+  "actions": ["focus", "mute", "grok"],
+  "warnBelow": 0
+}

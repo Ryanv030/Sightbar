@@ -1,0 +1,7 @@
+{
+  "title": "Agent desk",
+  "tint": "lavender",
+  "readings": ["working", "attention", "done", "codex"],
+  "actions": ["tower", "tokens", "focus"],
+  "warnBelow": 15
+}

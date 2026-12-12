@@ -1,0 +1,30 @@
+name: Release checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check project files
+        run: |
+          bash -n build.sh
+          plutil -lint Info.plist
+          git diff --check "$(git hash-object -t tree /dev/null)" HEAD
+      - name: Run fixture tests
+        run: ./build.sh test
+      - name: Check the loopback sign-in callback
+        run: ./build.sh smoke
+      - name: Build the app from source
+        run: ./build.sh

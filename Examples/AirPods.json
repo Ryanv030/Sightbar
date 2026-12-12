@@ -1,0 +1,7 @@
+{
+  "title": "AirPods & Volume",
+  "tint": "lime",
+  "readings": ["airpods", "volume"],
+  "actions": ["bluetooth", "mute"],
+  "warnBelow": 20
+}

@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+*.app/
+*.zip
+*.dmg
+*.pkg
+*.dSYM/
+DerivedData/
+xcuserdata/
+.env
+.env.*
+*.p12
+*.mobileprovision

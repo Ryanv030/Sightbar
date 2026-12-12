@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Sightbar</string>
+<key>CFBundleExecutable</key><string>Sightbar</string>
+<key>CFBundleIdentifier</key><string>io.github.sightbar.app</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleShortVersionString</key><string>0.11.0</string>
+<key>CFBundleIconFile</key><string>Sightbar</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Connect and disconnect paired headsets and other devices you choose in Sightbar.</string>
+<key>NSBluetoothPeripheralUsageDescription</key><string>Manage paired Bluetooth devices from the Bluetooth widget.</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>

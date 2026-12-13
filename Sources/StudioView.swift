@@ -6,7 +6,6 @@ struct StudioView:View {
     let meters:Instruments
     let close:() -> Void
     let open:(Widget) -> Void
-    @State private var replacing = false
     @FocusState private var focus:Bool
     @FocusState private var naming:Bool
     private var design:Recipe { model.design }
@@ -26,8 +25,8 @@ struct StudioView:View {
                 Image(systemName:"sparkles").foregroundStyle(Color.lime).font(.system(size:18,weight:.bold))
                 Text("Widget Studio").font(.system(size:17,weight:.bold,design:.rounded))
                 Spacer()
-                Button("New") { model.start(); replacing = false; focus = true }.disabled(model.busy)
-                Button { model.importDesign(); replacing = false } label: { Label("Import",systemImage:"square.and.arrow.down") }.disabled(model.busy)
+                Button("New") { model.start(); focus = true }.disabled(model.busy)
+                Button { model.importDesign() } label: { Label("Import",systemImage:"square.and.arrow.down") }.disabled(model.busy)
                 Button { model.export(design) } label: { Label("Export",systemImage:"square.and.arrow.up") }.disabled(!design.valid || model.busy)
                 Button(action:close) { Image(systemName:"xmark.circle.fill").foregroundStyle(Color.dim).font(.system(size:17)) }
                     .buttonStyle(.plain).accessibilityLabel("Close")
@@ -46,43 +45,29 @@ struct StudioView:View {
                 }.frame(width:286)
             }
             Divider()
-            if replacing && !pinned && library.pinned.count >= WidgetLibrary.limit {
-                HStack {
-                    Text("Replace").foregroundStyle(Color.dim)
-                    ForEach(library.pinned) { item in
-                        Button(library.title(item)) { save(pin:true,replace:item) }.foregroundStyle(Color.lime)
-                    }
-                    Spacer()
-                    Button("Cancel") { replacing = false }
-                }.frame(height:33).disabled(model.busy || !design.valid)
-            } else {
-                HStack {
-                    if let previous = model.previous {
-                        Button { model.revise(previous) } label: { Label("Swap versions",systemImage:"arrow.uturn.backward") }
-                            .foregroundStyle(Color.violet).disabled(model.busy)
-                    }
-                    Spacer()
-                    if !pinned {
-                        Button("Save to library") { save(pin:false) }.foregroundStyle(Color.violet)
-                    }
-                    Button {
-                        if !pinned && library.pinned.count >= WidgetLibrary.limit { replacing = true }
-                        else { save(pin:true) }
-                    } label: {
-                        Label(pinned ? "Save changes" : "Add to bar",systemImage:pinned ? "checkmark" : "plus")
-                            .fontWeight(.bold).padding(.horizontal,15).frame(height:33)
-                            .foregroundStyle(Color.ink).background(Color.lime,in:Capsule())
-                    }
-                }.disabled(model.busy || !design.valid)
-            }
+            HStack {
+                if let previous = model.previous {
+                    Button { model.revise(previous) } label: { Label("Swap versions",systemImage:"arrow.uturn.backward") }
+                        .foregroundStyle(Color.violet).disabled(model.busy)
+                }
+                Spacer()
+                if !pinned {
+                    Button("Save to library") { save(pin:false) }.foregroundStyle(Color.violet)
+                }
+                Button { save(pin:true) } label: {
+                    Label(pinned ? "Save changes" : "Add to bar",systemImage:pinned ? "checkmark" : "plus")
+                        .fontWeight(.bold).padding(.horizontal,15).frame(height:33)
+                        .foregroundStyle(Color.ink).background(Color.lime,in:Capsule())
+                }
+            }.disabled(model.busy || !design.valid)
         }.panelNavigation().font(.system(size:12,weight:.medium))
             .foregroundStyle(Color.cream).padding(18).frame(width:646)
             .modifier(Rail()).preferredColorScheme(.dark)
             .onAppear { focus = true }
     }
 
-    private func save(pin:Bool,replace:Widget? = nil) {
-        guard let item = library.install(design,id:model.editing,pin:pin,replace:replace) else { return }
+    private func save(pin:Bool) {
+        guard let item = library.install(design,id:model.editing,pin:pin) else { return }
         model.start()
         open(item)
     }
@@ -159,6 +144,12 @@ struct StudioView:View {
                 .lineLimit(3).frame(height:40,alignment:.topLeading).help(model.message ?? help)
         }
     }
+    private func badgeLabel(_ metric:Recipe.Reading) -> String {
+        var choice = design
+        choice.readings = [metric] + design.readings.filter { $0 != metric }
+        return choice.pairedRates ? "Download + upload" : metric.label
+    }
+
     private var editor:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -205,13 +196,13 @@ struct StudioView:View {
                 Text("Bar badge").foregroundStyle(Color.dim)
                 Menu {
                     ForEach(design.readings,id:\.self) { metric in
-                        Button(metric.label) {
+                        Button(badgeLabel(metric)) {
                             model.design.readings.removeAll { $0 == metric }
                             model.design.readings.insert(metric,at:0)
                             model.hasDraft = true
                         }
                     }
-                } label: { Text(design.readings.first?.label ?? "Choose") }.panelMenu().menuStyle(.borderlessButton).disabled(design.readings.isEmpty)
+                } label: { Text(design.readings.first.map(badgeLabel) ?? "Choose") }.panelMenu().menuStyle(.borderlessButton).disabled(design.readings.isEmpty)
             }
             HStack {
                 Text("Warn below").foregroundStyle(Color.dim)
@@ -253,7 +244,7 @@ struct StudioView:View {
     private var starters:some View {
         LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:6) {
             ForEach(Recipe.starters,id:\.title) { sample in
-                Button { model.start(design:sample); replacing = false; focus = true } label: {
+                Button { model.start(design:sample); focus = true } label: {
                     HStack(spacing:5) {
                         Image(systemName:sample.readings[0].symbol).foregroundStyle(sample.tint.color)
                         Text(sample.title).font(.system(size:11,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)
@@ -278,7 +269,15 @@ struct CustomPanel:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             WidgetTitle(title:design.title,symbol:design.readings.first?.symbol ?? "sparkles",close:close)
-            RecipeContent(design,meters:meters,library:library,open:open)
+            if design.isNotes && library.notes.enabled {
+                RecentNotes(notes:library.notes,tint:design.tint.color,close:close,chooseFolder:{
+                    studio.fileDialog = true
+                    defer { studio.fileDialog = false }
+                    library.notes.chooseFolder()
+                })
+            } else {
+                RecipeContent(design,meters:meters,library:library,open:open,close:close)
+            }
             if design.usesNetwork {
                 NetworkSummary(meter:library.network,design:design)
             }

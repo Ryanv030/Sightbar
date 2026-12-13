@@ -21,7 +21,7 @@ enum Integration:String,CaseIterable {
         case .tower: return "Chat titles, projects and agent activity. Show counts beside the glasses."
         case .grok: return "Bot names and IDs for your current account. You choose when to send."
         case .tokens: return "Usage totals and plan limits from the local Token Meter cache."
-        case .whisper: return "Run “Sightbar Whisper Notes” when you open a note widget. Check that shortcut before enabling."
+        case .whisper: return "Read your selected library or run “Sightbar Whisper Notes” for the latest note. Check the shortcut first."
         case .bluetooth: return "Paired device names, connections and available battery levels."
         }
     }

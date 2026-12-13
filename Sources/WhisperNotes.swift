@@ -17,6 +17,39 @@ enum NoteHandoff {
     }
 }
 
+struct WhisperEntry:Sendable,Identifiable {
+    let id = UUID()
+    let date:Date?
+    let text:String
+
+    static func recent(_ data:Data) throws -> [Self] {
+        struct Message:Decodable {
+            let createdAt:Double?
+            let isDeleted:Bool?
+            let text:String?
+        }
+        let rows = try JSONDecoder().decode([Message].self,from:data)
+        return Array(rows.compactMap { row -> Self? in
+            guard row.isDeleted != true, let time = row.createdAt, let text = row.text,
+                  !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
+            return Self(date:Date(timeIntervalSince1970:time),text:text)
+        }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }.prefix(5))
+    }
+
+    static func load(folder:String) async throws -> [Self] {
+        let url = URL(fileURLWithPath:folder).appendingPathComponent("messages.json")
+        return try await Task.detached(priority:.userInitiated) {
+            let handle = try FileHandle(forReadingFrom:url)
+            defer { try? handle.close() }
+            let limit = 64 * 1024 * 1024
+            guard let data = try handle.read(upToCount:limit+1), data.count <= limit else {
+                throw StudioError("Cannot load Whisper Notes history.")
+            }
+            return try recent(data)
+        }.value
+    }
+}
+
 // The design only knows the "whisper" and "copyNote" IDs. The shortcut
 // name is fixed here and neither the model nor an import can override it.
 @MainActor final class WhisperNotes:ObservableObject {
@@ -24,14 +57,17 @@ enum NoteHandoff {
     nonisolated static let timeout = 30
     nonisolated static let limit = 2 * 1024 * 1024
     nonisolated static let setup = "Check that “Sightbar Whisper Notes” runs in Shortcuts and contains only Whisper Notes’ Get Last Transcription action."
-    @Published private(set) var text:String?
+    @Published private(set) var entries:[WhisperEntry] = []
+    var text:String? { entries.first?.text }
+    private let defaults:UserDefaults
+    private var folder:String? { defaults.string(forKey:"whisperLibraryFolder") }
     @Published private(set) var status = ""
     @Published private(set) var busy = false
-    @Published private(set) var copied = false
     private var work:Task<Void,Never>?
     private let read:@Sendable () async throws -> String
 
-    init(read:@escaping @Sendable () async throws -> String = { try await latest() }) {
+    init(defaults:UserDefaults = .standard,read:@escaping @Sendable () async throws -> String = { try await latest() }) {
+        self.defaults = defaults
         self.read = read
     }
 
@@ -45,39 +81,69 @@ enum NoteHandoff {
         guard work != nil || text != nil || !status.isEmpty else { return }
         work?.cancel()
         work = nil
-        text = nil
+        entries = []
         status = ""
         busy = false
-        copied = false
     }
 
-    func refresh() {
+    func chooseFolder() {
+        let dialog = NSOpenPanel()
+        dialog.canChooseDirectories = true
+        dialog.canChooseFiles = false
+        dialog.message = "Select the Whisper Notes storage folder containing messages.json."
+        if let folder { dialog.directoryURL = URL(fileURLWithPath:folder) }
+        guard dialog.runModal() == .OK, let url = dialog.url else { return }
+        guard FileManager.default.fileExists(atPath:url.appendingPathComponent("messages.json").path) else {
+            status = "No messages.json in that folder."
+            return
+        }
+        defaults.set(url.path,forKey:"whisperLibraryFolder")
+        refresh(recent:true)
+    }
+
+    func refresh(recent:Bool = false,completion:(() -> Void)? = nil) {
         guard enabled, !busy else { return }
         clear()
         busy = true
-        status = "Getting last transcription…"
+        status = recent ? "Getting recent notes…" : "Getting last transcription…"
+        let path = recent ? folder : nil
         work = Task { [weak self,read] in
-            let result:Result<String,Error>
-            do { result = .success(try await read()) }
-            catch { result = .failure(error) }
+            let result:Result<[WhisperEntry],Error>
+            do {
+                if let path, let entries = try? await WhisperEntry.load(folder:path) {
+                    guard !entries.isEmpty else { throw StudioError("No transcriptions yet.") }
+                    result = .success(entries)
+                } else {
+                    try Task.checkCancellation()
+                    result = .success([WhisperEntry(date:nil,text:try await read())])
+                }
+            } catch { result = .failure(error) }
             guard let self, !Task.isCancelled else { return }
             work = nil
             busy = false
             switch result {
-            case .success(let value):
-                text = value
+            case .success(let values):
+                entries = values
                 status = ""
             case .failure(let error):
                 status = (error as? StudioError)?.message ?? Self.setup
             }
+            completion?()
         }
     }
 
-    func copy(to pasteboard:NSPasteboard = .general) {
-        guard enabled, let text else { return }
+    func copy(_ id:UUID? = nil,to pasteboard:NSPasteboard = .general,onSuccess:() -> Void) {
+        guard enabled, let text = entries.first(where:{ id == nil || $0.id == id })?.text else { return }
+        guard text.utf8.count <= Self.limit else {
+            status = "Note too long. Open Whisper Notes to copy it."
+            return
+        }
         pasteboard.clearContents()
-        copied = pasteboard.setString(text,forType:.string)
-        status = copied ? "" : "Copy failed. Try again."
+        guard pasteboard.setString(text,forType:.string) else {
+            status = "Copy failed. Try again."
+            return
+        }
+        onSuccess()
     }
 
     var excerpt:String {
@@ -167,5 +233,55 @@ struct WhisperPreview:View {
                 .foregroundStyle(preview || notes.text != nil ? Color.cream : Color.dim)
                 .frame(maxWidth:.infinity,alignment:.leading)
         }.padding(10).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+    }
+}
+
+struct RecentNotes:View {
+    @ObservedObject var notes:WhisperNotes
+    let tint:Color
+    let close:() -> Void
+    let chooseFolder:() -> Void
+    @State private var hovered:UUID?
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            HStack {
+                Text("Recent notes").fontWeight(.bold)
+                Spacer()
+                if !notes.status.isEmpty && !notes.entries.isEmpty {
+                    Text(notes.status).foregroundStyle(Color.orange).lineLimit(1).help(notes.status)
+                } else {
+                    Text("Select to copy").foregroundStyle(Color.dim)
+                }
+            }
+            VStack(spacing:5) {
+                ForEach(notes.entries) { entry in
+                    Button { notes.copy(entry.id,onSuccess:close) } label: {
+                        HStack(spacing:10) {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(entry.date?.formatted(date:.abbreviated,time:.shortened) ?? "Latest · Shortcut")
+                                    .font(.system(size:10,weight:.semibold)).foregroundStyle(tint)
+                                Text(verbatim:String(entry.text.prefix(400)))
+                                    .lineLimit(2,reservesSpace:true).multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength:0)
+                            Image(systemName:"doc.on.doc").foregroundStyle(tint)
+                        }
+                        .padding(.horizontal,10).frame(height:60)
+                        .background(.white.opacity(hovered == entry.id ? 0.11 : 0.05),in:RoundedRectangle(cornerRadius:9))
+                        .contentShape(Rectangle())
+                    }.onHover { over in hovered = over ? entry.id : nil }
+                }
+                if notes.entries.first?.date == nil {
+                    Text(notes.status.isEmpty ? "Choose your Whisper Notes folder to see up to five notes." : notes.status)
+                        .foregroundStyle(Color.dim).frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }.frame(height:320,alignment:.top)
+            HStack {
+                Button(action:chooseFolder) { Label("Choose folder…",systemImage:"folder") }
+                Spacer()
+                Button { notes.refresh(recent:true) } label: { Label("Refresh",systemImage:"arrow.clockwise") }
+            }.foregroundStyle(tint).disabled(notes.busy)
+        }
     }
 }

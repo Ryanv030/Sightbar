@@ -120,8 +120,14 @@ struct Recipe: Codable,Equatable {
     var warnBelow:Int
 
     static let blank = Recipe(title:"",tint:.lime,readings:[],actions:[],warnBelow:0)
+    var isNotes:Bool { readings == [.whisper] && actions == [.copyNote] }
     static let whisper = Recipe(title:"Whisper Notes",tint:.lavender,readings:[.whisper],actions:[.copyNote],warnBelow:0)
     static let network = Recipe(title:"Network",tint:.lime,readings:[.dataToday,.download,.upload,.session],actions:[],warnBelow:0)
+    // Existing Network starters keep their daily total as the first panel row.
+    var pairedRates:Bool {
+        readings.first == .dataToday && readings.allSatisfy(\.isNetwork) &&
+        readings.contains(.download) && readings.contains(.upload)
+    }
     var usesNetwork:Bool { readings.contains(where: { $0.isNetwork }) }
     static let starters:[Recipe] = [
         .init(title:"AirPods & Volume",tint:.lime,readings:[.airpods,.volume],actions:[.bluetooth,.mute],warnBelow:20),
@@ -169,9 +175,10 @@ struct Recipe: Codable,Equatable {
         Available readings: \(Reading.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
         Available actions: \(Action.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
         Mac network readings: dataToday counts bytes sent and received today while monitoring, session counts
-        both since the last start or reset, download and upload are current speeds in bytes per second.
+        both since the last start or reset, download and upload are current speeds in Mbps or Kbps.
+        The Network starter [dataToday,download,upload,session] shows both transfer rates in the badge.
         For Whisper Notes (also "Whipsr Notes" or "WhisperNotes"), whisper previews the latest transcription
-        and copyNote copies its entire text. Always include whisper with copyNote. There is no note history.
+        and copyNote copies its entire text. Always include whisper with copyNote. With just whisper and copyNote the panel offers up to five recent notes.
         Example for previewing and copying the latest Whisper Notes note: \(String(decoding:Recipe.whisper.json,as:UTF8.self))
         All actions require a click. No code, markdown, outside sources or invented controls.
         Start fresh when asked for a new widget. For revisions keep unchanged fields.
@@ -208,10 +215,10 @@ struct ReadingValue {
         case .dataToday,.download,.upload,.session:
             let meter = library.network
             guard sampleNetwork || meter.available else { return ReadingValue("—") }
-            if kind == .dataToday { return ReadingValue(Traffic.format(sampleNetwork ? 2_410_000_000 : meter.day.bytes.total)) }
-            if kind == .session { return ReadingValue(Traffic.format(sampleNetwork ? 615_000_000 : meter.session.total)) }
+            if kind == .dataToday { return ReadingValue(Traffic.formatTotal(sampleNetwork ? 2_410_000_000 : meter.day.bytes.total)) }
+            if kind == .session { return ReadingValue(Traffic.formatTotal(sampleNetwork ? 615_000_000 : meter.session.total)) }
             guard let speed = sampleNetwork ? Traffic(down:1_240_000,up:218_000) : meter.speed else { return ReadingValue("—") }
-            return ReadingValue(Traffic.format(kind == .download ? speed.down : speed.up) + "/s")
+            return ReadingValue(Traffic.formatRate(kind == .download ? speed.down : speed.up))
         case .whisper: return ReadingValue("Notes")
         case .clock: return ReadingValue(now.formatted(date:.omitted,time:.shortened))
         case .date: return ReadingValue(now.formatted(.dateTime.month(.abbreviated).day()))
@@ -283,7 +290,8 @@ struct RecipeContent: View {
     @ObservedObject private var network:NetworkMeter
     let preview:Bool
     let open: ((Widget) -> Void)?
-    init(_ design:Recipe,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,open:((Widget)->Void)? = nil) {
+    let close: () -> Void
+    init(_ design:Recipe,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
         self.design = design
         self.badge = badge
         self.meters = meters
@@ -296,14 +304,23 @@ struct RecipeContent: View {
         network = library.network
         self.preview = preview
         self.open = open
+        self.close = close
     }
     var body:some View {
         TimelineView(.periodic(from:.now,by:20)) { context in
             let reader = Readings(meters:meters,library:library)
-            if badge,let first = design.readings.first {
+            if badge && design.pairedRates {
+                NetworkRatesBadge(
+                    down:reader.value(.download,now:context.date,sampleNetwork:preview).text,
+                    up:reader.value(.upload,now:context.date,sampleNetwork:preview).text)
+            } else if badge,let first = design.readings.first {
                 let value = reader.value(first,now:context.date,sampleNetwork:preview)
                 HStack(spacing:6) {
-                    Image(systemName:first.symbol).foregroundStyle(value.color(design))
+                    if design.isNotes && notes.busy && library.showing == nil && !preview {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName:first.symbol).foregroundStyle(value.color(design))
+                    }
                     Text(value.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
                 }.font(.system(size:13,weight:.bold,design:.rounded)).padding(.horizontal,5)
             } else {
@@ -329,7 +346,7 @@ struct RecipeContent: View {
                                     guard let open else { return }
                                     if let target = action.panel { open(target) }
                                     else if action == .focus { if !focus.apply() { open(.app(focus.id)) } }
-                                    else if action == .copyNote { notes.copy() }
+                                    else if action == .copyNote { notes.copy(onSuccess:close) }
                                     else if action == .mute { meters.mute() }
                                 } label: {
                                     HStack(spacing:4) {
@@ -351,7 +368,6 @@ struct RecipeContent: View {
         }
     }
     private func buttonTitle(_ action:Recipe.Action) -> String {
-        if action == .copyNote && open != nil && notes.copied { return "Copied" }
         if action == .focus { return focus.actionTitle }
         if action == .mute { return meters.sound.muted == true ? "Unmute" : "Mute" }
         return action.label

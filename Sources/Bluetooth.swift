@@ -150,7 +150,8 @@ private struct BluetoothBadge: View {
         HStack(spacing:6) {
             Image(systemName:source.report?.preferred?.airPods == true ? "airpodspro" : "headphones")
                 .foregroundStyle(source.report?.preferred?.connected == true ? Color.lime : Color.violet)
-            Text(source.summary).lineLimit(1)
+            Text(source.summary).lineLimit(1).minimumScaleFactor(0.85)
+            Image(systemName:"chevron.down").font(.system(size:10,weight:.bold)).foregroundStyle(Color.dim)
         }.font(.system(size:13,weight:.bold,design:.rounded))
     }
 }

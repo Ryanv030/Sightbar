@@ -13,6 +13,11 @@ enum FanPreset: String, CaseIterable, Sendable {
         return names.firstIndex(of:normalized(desired.rawValue))
     }
 
+    static func toggleTarget(automatic:Bool,full:Bool) -> Self? {
+        guard automatic != full else { return nil }
+        return full ? .automatic : .full
+    }
+
     enum Result:Sendable { case selected, already, noIcon, noMenu, missing, disabled, permission, uncertain }
 
     // A timeout can mean the action was delivered. Never press twice.
@@ -117,7 +122,8 @@ private final class FanMenu {
         return !mark.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
 
-    func apply(_ preset:FanPreset,launching:Bool) -> FanPreset.Result {
+    private(set) var target:FanPreset?
+    func apply(_ preset:FanPreset?,launching:Bool) -> FanPreset.Result {
         guard AXIsProcessTrusted() else { return .permission }
         let timeout = ProcessInfo.processInfo.systemUptime + (launching ? 5.0 : 0.5)
         var candidate = statusButton()
@@ -132,15 +138,16 @@ private final class FanMenu {
                 CFRunLoopRemoveSource(CFRunLoopGetCurrent(),AXObserverGetRunLoopSource(observer),.defaultMode)
             }
         }
+        target = preset
         return FanPreset.switchOnce {
-            inspect(button,preset:preset,select:true)
+            inspect(button,select:true)
         } checkMark: {
             for _ in 0..<8 {
                 waitForMenuEvent()
                 if closed { break }
             }
             if !closed, menu(button) != nil || menuBelow(button) != nil { return false }
-            return inspect(button,preset:preset,select:false) == .already
+            return inspect(button,select:false) == .already
         }
     }
 
@@ -150,7 +157,7 @@ private final class FanMenu {
         }
     }
 
-    private func inspect(_ button:AXUIElement,preset:FanPreset,select:Bool) -> FanPreset.Result {
+    private func inspect(_ button:AXUIElement,select:Bool) -> FanPreset.Result {
         opened = nil
         closed = false
         AXUIElementSetMessagingTimeout(button,0.35)
@@ -176,8 +183,16 @@ private final class FanMenu {
             let sections = children(top).filter { name($0).localizedCaseInsensitiveContains("preset") }
             for level in [top] + sections.compactMap(menu) {
                 let rows = children(level).filter { role($0) == kAXMenuItemRole }
-                guard let index = FanPreset.index(for:preset,in:rows.map(name)) else { continue }
-                let item = rows[index]
+                let labels = rows.map(name)
+                guard let automatic = FanPreset.index(for:.automatic,in:labels),
+                      let full = FanPreset.index(for:.full,in:labels) else { continue }
+                // Pick the opposite of the actual checked item only once. The
+                // verification pass must confirm that same target, never toggle again.
+                if target == nil && select {
+                    target = FanPreset.toggleTarget(automatic:marked(rows[automatic]),full:marked(rows[full]))
+                }
+                guard let preset = target else { return .uncertain }
+                let item = rows[preset == .automatic ? automatic : full]
                 if marked(item) { return .already }
                 guard select else { return .uncertain }
                 guard owns(item), read(item,kAXEnabledAttribute) as? Bool == true,
@@ -201,14 +216,19 @@ private final class FanMenu {
     @Published private(set) var busy = false
     @Published private(set) var note:String?
     @Published var trusted = AXIsProcessTrusted()
-    func select(_ preset:FanPreset) {
+    @Published private(set) var confirmed:FanPreset?
+    func select(_ request:FanPreset?,finished:((Bool) -> Void)? = nil) {
         guard !busy else { return }
         trusted = AXIsProcessTrusted()
-        guard trusted else { return }
+        guard trusted else { finished?(false); return }
         busy = true
-        note = "Selecting \(preset.rawValue)…"
+        note = request.map { "Selecting \($0.rawValue)…" } ?? "Switching fan preset…"
         Task {
-            defer { busy = false }
+            confirmed = nil
+            defer {
+                busy = false
+                finished?(confirmed != nil)
+            }
             let appID = Instruments.fanApp
             var running = NSRunningApplication.runningApplications(withBundleIdentifier:appID).first
             let launching = running == nil
@@ -220,14 +240,20 @@ private final class FanMenu {
             }
             guard let app = running, app.bundleIdentifier == appID else { note = "Install Macs Fan Control to use presets."; return }
             let pid = app.processIdentifier
-            let outcome = await Task.detached(priority:.userInitiated) { FanMenu(pid:pid).apply(preset,launching:launching) }.value
+            let (outcome,target) = await Task.detached(priority:.userInitiated) {
+                let menu = FanMenu(pid:pid)
+                let result = menu.apply(request,launching:launching)
+                return (result,menu.target)
+            }.value
+            let title = target?.rawValue ?? "Fan preset"
             if CommandLine.arguments.contains("--diagnostics") {
-                print("Fan preset",preset.rawValue,outcome)
+                print("Fan preset",title,outcome)
                 fflush(stdout)
             }
             switch outcome {
-            case .already: note = "\(preset.rawValue) is already selected."
-            case .selected: note = "\(preset.rawValue) selected in Macs Fan Control."
+            case .already,.selected:
+                confirmed = target
+                note = outcome == .already ? "\(title) is already selected." : "\(title) selected in Macs Fan Control."
             case .permission: trusted = false; note = nil
             case .noIcon: note = "Enable the Macs Fan Control menu bar icon in its preferences."
             case .noMenu: note = "The fan menu didn’t open. Check the icon and Accessibility access."
@@ -235,6 +261,20 @@ private final class FanMenu {
             case .missing: note = "Can’t find both presets. Check the Macs Fan Control menu bar icon and language."
             case .uncertain: note = "Couldn’t confirm the switch. Check Macs Fan Control."
             }
+        }
+    }
+}
+
+struct FanToggleBadge:View {
+    @ObservedObject var controls:FanControls
+    var body:some View {
+        if controls.busy {
+            ProgressView().controlSize(.small)
+        } else {
+            Image(systemName:"fanblades.fill")
+                .font(.system(size:18))
+                .foregroundStyle(controls.confirmed == .full ? Color.orange : Color.lime)
+                .symbolEffect(.rotate,options:.repeating,isActive:controls.confirmed == .full)
         }
     }
 }

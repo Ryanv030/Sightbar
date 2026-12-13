@@ -46,13 +46,18 @@ struct Traffic: Codable, Equatable {
         }
     }
 
-    static func format(_ bytes:UInt64) -> String {
-        var value = Double(bytes)
-        var unit = 0
-        let units = ["B","KB","MB","GB","TB"]
-        while value >= 999.5 && unit < units.count-1 { value /= 1000; unit += 1 }
-        let places = unit == 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2
-        return String(format:"%.*f %@",places,value,units[unit])
+    static func formatRate(_ bytesPerSecond:UInt64) -> String {
+        let bits = Double(bytesPerSecond) * 8
+        if bits >= 1_000_000 { return String(format:"%.1f Mbps",bits / 1_000_000) }
+        if bits == 0 { return "0 Kbps" }
+        if bits < 100 { return "<0.1 Kbps" }
+        return String(format:"%.1f Kbps",bits / 1_000)
+    }
+
+    static func formatTotal(_ bytes:UInt64) -> String {
+        if bytes == 0 { return "0 GB" }
+        if bytes < 1_000_000 { return "<0.001 GB" }
+        return String(format:bytes < 1_000_000_000 ? "%.3f GB" : "%.2f GB",Double(bytes) / 1_000_000_000)
     }
 }
 
@@ -67,6 +72,7 @@ struct Traffic: Codable, Equatable {
     @Published private var previous:[String:Traffic]?
     private var sampledAt = Date.distantPast
     private var savedAt = Date.distantPast
+    private var rateSamples:[(end:Date,seconds:TimeInterval,bytes:Traffic)] = []
     private(set) var started:Date?
     private(set) var day:Day
     private(set) var session = Traffic()
@@ -90,7 +96,7 @@ struct Traffic: Codable, Equatable {
             save(now)
             started = nil
             previous = nil
-            speed = nil
+            resetRates()
         }
     }
 
@@ -114,8 +120,7 @@ struct Traffic: Codable, Equatable {
             sampledAt = now
             if !sameDay || now.timeIntervalSince(savedAt) >= 60 { save(now) }
         }
-        speed = nil
-        guard let current, let previous else { return }
+        guard let current, let previous else { resetRates(); return }
         var delta = Traffic()
         for (name,bytes) in current {
             guard let old = previous[name] else { continue }
@@ -125,14 +130,61 @@ struct Traffic: Codable, Equatable {
         session.add(delta)
         // Avoid attributing an overnight sleep gap to the new day.
         if sameDay || elapsed <= 20 { day.bytes.add(delta) }
-        if elapsed >= 0.1 && elapsed <= 3 {
-            speed = Traffic(down:UInt64(Double(delta.down)/elapsed),up:UInt64(Double(delta.up)/elapsed))
+        updateRates(delta,elapsed:elapsed,now:now)
+    }
+
+    private func resetRates() {
+        rateSamples.removeAll(keepingCapacity:true)
+        speed = nil
+    }
+
+    // Weight by elapsed time so irregular timer ticks and extra reads on open
+    // don't get the same influence as a full second of traffic.
+    private func updateRates(_ delta:Traffic,elapsed:TimeInterval,now:Date) {
+        guard elapsed > 0, elapsed <= 3 else { resetRates(); return }
+        let cutoff = now.addingTimeInterval(-5)
+        rateSamples.removeAll { $0.end <= cutoff }
+        rateSamples.append((now,elapsed,delta))
+        var down = 0.0, up = 0.0, duration = 0.0
+        for sample in rateSamples {
+            // Only the oldest interval can straddle the start of the window.
+            let seconds = min(sample.seconds,sample.end.timeIntervalSince(cutoff))
+            let weight = seconds / sample.seconds
+            duration += seconds
+            down += Double(sample.bytes.down) * weight
+            up += Double(sample.bytes.up) * weight
         }
+        guard duration >= 0.5 else { speed = nil; return }
+        speed = Traffic(down:UInt64(down/duration),up:UInt64(up/duration))
     }
 
     private func save(_ now:Date) {
         if let data = try? JSONEncoder().encode(day) { defaults.set(data,forKey:Self.key) }
         savedAt = now
+    }
+}
+
+struct NetworkRatesBadge:View {
+    let down:String
+    let up:String
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:0) {
+            rate(down,"arrow.down",.lime)
+            rate(up,"arrow.up",.violet)
+        }
+        .font(.system(size:12,weight:.bold,design:.rounded))
+        .monospacedDigit()
+        .frame(width:98,alignment:.leading)
+        .accessibilityElement(children:.ignore)
+        .accessibilityValue("Download \(down), upload \(up)")
+    }
+
+    private func rate(_ text:String,_ symbol:String,_ color:Color) -> some View {
+        HStack(spacing:5) {
+            Image(systemName:symbol).foregroundStyle(color).frame(width:13)
+            Text(text).lineLimit(1).minimumScaleFactor(0.85)
+        }.frame(height:15)
     }
 }
 
@@ -145,8 +197,8 @@ struct NetworkSummary:View {
             if design.readings.contains(.dataToday) {
                 HStack(spacing:10) {
                     Text("Today")
-                    Label(Traffic.format(meter.day.bytes.down),systemImage:"arrow.down").foregroundStyle(Color.lime)
-                    Label(Traffic.format(meter.day.bytes.up),systemImage:"arrow.up").foregroundStyle(Color.violet)
+                    Label(Traffic.formatTotal(meter.day.bytes.down),systemImage:"arrow.down").foregroundStyle(Color.lime)
+                    Label(Traffic.formatTotal(meter.day.bytes.up),systemImage:"arrow.up").foregroundStyle(Color.violet)
                 }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             }
             if design.readings.contains(.session) {
@@ -156,7 +208,7 @@ struct NetworkSummary:View {
                     Button("Reset session") { meter.resetSession() }.foregroundStyle(Color.violet)
                 }
             }
-            Text(meter.available ? "Wi-Fi and Ethernet, including local traffic. Counts while pinned or open." : "Network counters unavailable. Retrying…")
+            Text(meter.available ? "5-second average · Wi-Fi and Ethernet, including local traffic. Counts while pinned or open." : "Network counters unavailable. Retrying…")
                 .fixedSize(horizontal:false,vertical:true)
         }.font(.caption).foregroundStyle(Color.dim)
     }

@@ -18,7 +18,8 @@ enum Widget: Hashable, Identifiable {
         switch self {
         case .organize: return 34
         case .app,.custom,.studio,.integrations: return 118
-        case .fans, .sound: return 106
+        case .fans: return 42
+        case .sound: return 106
         }
     }
 }
@@ -43,16 +44,18 @@ enum Widget: Hashable, Identifiable {
     var reading: String { current.indices.contains(index) ? current[index].map(String.init) ?? "—" : "—" }
     var percent: String { sound.level.map { "\(Int(($0*100).rounded()))%" } ?? "—" }
 
-    func start(network:NetworkMeter,visible: @escaping () -> Bool) {
+    func start(library:WidgetLibrary,visible:@escaping () -> Bool,menuTick:@escaping () -> Void) {
         sample()
         var tick = 0
         let timer = Timer(timeInterval:1,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 tick += 1
-                if network.started != nil { network.tick(visible:visible()) }
-                if visible() { self.sound = .read() }
-                if tick.isMultiple(of:3) && (self.showRPM || visible()) { self.sample() }
+                let open = visible()
+                if library.network.started != nil { library.network.tick(visible:open || library.menuNeedsNetwork) }
+                if open || library.menuNeedsSound { self.sound = .read() }
+                if tick.isMultiple(of:3) && (open || library.menuNeedsFans || (!library.native && self.showRPM)) { self.sample() }
+                if !library.displayed.isEmpty { menuTick() }
             }
         }
         timer.tolerance = 0.2
@@ -90,20 +93,17 @@ enum Widget: Hashable, Identifiable {
 
 struct Gauge: View {
     @ObservedObject var meters: Instruments
-    let kind: Widget
     var body: some View {
-        let fan = kind == .fans
         let muted = meters.sound.muted == true
         HStack(spacing:7) {
-            Image(systemName:fan ? "fanblades.fill" : muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .foregroundStyle(fan ? Color.lime : Color.violet).font(.system(size:16))
-            Text(fan ? meters.reading : muted ? "Muted" : meters.percent)
+            Image(systemName:muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .foregroundStyle(Color.violet).font(.system(size:16))
+            Text(muted ? "Muted" : meters.percent)
                 .font(.system(size:13,weight:.bold,design:.rounded)).monospacedDigit()
-            if fan { Text("RPM").font(.system(size:10,weight:.bold)).foregroundStyle(Color.dim) }
-            else if !muted {
+            if !muted {
                 ProgressView(value:Double(meters.sound.level ?? 0)).frame(width:27).tint(Color.violet)
             }
-        }.accessibilityLabel(fan ? "Fan speeds, \(meters.reading) RPM" : "Sound, \(meters.percent)")
+        }.accessibilityLabel("Sound, \(meters.percent)")
     }
 }
 

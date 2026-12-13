@@ -6,20 +6,34 @@
 
 Fans and sound are available immediately. In **Integrations**, select the optional sources you want and save. To change your choices later, right-click the sunglasses or open **Sliders → Integrations**. Turning off a source unpins its widget and blocks new reads. Custom designs remain installed and show **Off** for disabled readings. Opening a locked widget brings up the same choices.
 
-Click the lime sunglasses below the menu bar or press **Option–Space**. Each opening starts on one compact row. Press **Tab** or **Shift–Tab** to cycle through the widgets and sliders, then **Return** to open the highlighted item. Left and right arrows also work on the bar. Press **1–4** to open a pinned widget directly. **Escape** returns to the bar, and another Escape dismisses it.
+Click the sunglasses or press **Option–Space**. Each opening starts on one compact row. Press **Tab** or **Shift–Tab** to cycle through the widgets and sliders, then **Return** to activate the highlighted item. Focus and Notes each have two stops. **Return** on the label runs Focus or copies the latest note. **Tab** once more and press **Return** on the chevron to open settings or history. **↓** opens the same panel from either stop. Left and right arrows also work on the bar. Press **1–9** to open one of the first nine pinned panels directly. **Escape** returns to the bar, and another Escape dismisses it.
 
 Inside a widget, **Tab** and **Shift–Tab** move the lime outline through available controls. **Return** or **Space** presses the highlighted button. Use the arrow keys on sliders. Text fields keep their usual editing keys. In Grok, **Shift–Tab** from the message field moves back through the bots. Press **Return** to choose one and resume typing. With a saved Focus list, **Shift–Tab** from a newly opened Focus panel jumps straight to **Focus** or **Refocus**. The widget picker also includes pin and reorder controls.
 
 Control–Option–B is the backup shortcut. **Control–Option–G** jumps straight to the Grok Bot composer even if it’s unpinned. Change the quick key under **Sliders → Settings → Sunglasses shortcut**. If the preferred key is busy, Sightbar tries Control–Space and then Control–grave. It leaves other apps’ shortcuts alone.
 
-- Open **Sliders** to reorder widgets with the arrows and pin up to four. Click any widget name in that list to open it. If you unpin everything, the **+** button opens the same editor. Changes are saved locally.
-- Click the fan widget or the number beside the glasses to see both fan speeds and up to a minute of history. Click a fan to pin its RPM beside the glasses. You can hide the number in Settings. Sightbar reads RPM directly and delegates preset changes to Macs Fan Control. The undocumented AppleSMC interface varies by hardware and OS release. See [SMC protocol notes](https://github.com/raminsharifi/MacFanControl). Unavailable readings display a dash.
+### Customize Sightbar
+
+Open the sliders or right-click the glasses and choose **Customize Sightbar**. Changes save immediately.
+
+- **Persistent** controls the readouts beside the glasses in the macOS menu bar. Click a reading to open its panel. Turn off **Color** for a monochrome icon. Green shows running agents, orange shows requests for attention and lavender shows completed work. Option-click the glasses for **Glasses only**, then Option-click again to restore your choices. If the strip gets crowded, right-click the glasses for extra panels or click the dots when space permits. macOS may hide the entire item when space runs out.
+- **Manage other icons** opens System Settings → Menu Bar. Adjust built-in controls or scroll to **Allow in the Menu Bar** to hide individual apps. Keep Sightbar enabled, and keep Macs Fan Control enabled if using the fan toggle.
+- **Library** lists all widgets with separate Menu and Active pins. A widget can appear in either place, both or neither. In each bar’s tab, drag the grip of a pinned row or use the arrows to move it.
+- **Active** controls the row opened by the sunglasses or the shortcut. There is no pin limit. When the row fills up, use Tab, Shift–Tab or the page arrows to reach the remaining widgets. Click any widget name in that list to open it. If you unpin everything, the **+** button opens the same editor. Changes are saved locally.
+- Click the fan icon or highlight it and press Return to toggle **Automatic** and **Full blast**. Sightbar checks the active preset before switching. If neither preset is clearly marked, the toggle makes no change. Click the RPM reading or open **Sliders → Library → Fan speeds** to see both fan speeds and up to a minute of history. Click a fan to choose its reading. Pin **Fan speeds** under Persistent to display its RPM. Sightbar reads RPM directly and delegates preset changes to Macs Fan Control. The undocumented AppleSMC interface varies by hardware and OS release. See [SMC protocol notes](https://github.com/raminsharifi/MacFanControl). Unavailable readings display a dash.
 - Click the speaker to adjust or mute the default output. Some external devices manage their own volume.
-- Drag the sunglasses along the top edge to move them. Right-click the glasses for Settings, including centering, an optional native menu bar icon and Quit. If macOS crowds out that icon, press Control–Option–B and choose **Use floating sunglasses** in Settings.
+- For a floating launcher, open the sliders and turn off **Use menu bar** in Persistent. Drag the floating sunglasses along the top edge. This mode has separate RPM and T3 toggles in the right-click menu. The native pins return when you switch back. If macOS hides the icon, press Control–Option–B to reach the sliders.
+- Highlight **Bluetooth** and press **Return** or **↓** to open the device list. The badge can show a headset name or battery percentage.
+
+## Network
+
+Choose **Sliders → Create widget → Network → Add to bar** to install the Network starter. The active bar shows **↓ download** above **↑ upload** in Mbps, switching to Kbps below 1 Mbps. Usage totals are in decimal GB. Open Network for today’s total, separate download and upload totals, and a resettable session counter.
+
+Sightbar reads the Mac’s Wi-Fi and Ethernet byte counters about once a second while visible and every 15 seconds in the background. Each rate averages the most recent five seconds of traffic, updating about once a second. After a gap, the average starts with fresh samples. Daily and session totals count the original byte changes. A dash means Sightbar is waiting for a recent sample. Local transfers count too. No speed-test traffic is generated. Monitoring runs while Network is pinned or its panel is open. It cannot recover traffic from before monitoring started. Resetting the session leaves today’s total intact.
 
 ## Agent Control Tower
 
-Click **T3** beside the floating sunglasses or press **Control–Option–T**. If that shortcut is taken, Sightbar tries Control–Option–Shift–T. Right-click the glasses to see the registered shortcut. Turn off **Beside glasses** in the panel to hide the counts. The full widget is also available from **Sliders → Agent Control Tower**, including when using the native menu bar icon. It uses a slot only if you pin it.
+Pin **Agent Control Tower** under **Persistent** for live T3 counts, or press **Control–Option–T**. If that shortcut is taken, Sightbar tries Control–Option–Shift–T. Right-click the glasses to see the registered shortcut. In floating mode, turn off **Beside glasses** in the panel to hide the counts. The full widget is also available from **Sliders → Library → Agent Control Tower**, including when using the native menu bar icon.
 
 The counters cover local main chats. A conversation and its helpers count once. Settled, snoozed, archived and deleted chats are excluded.
 
@@ -35,7 +49,7 @@ This integration reads local T3 Code desktop metadata from `~/.t3/userdata/envir
 
 ## Quick controls
 
-**Control–Option–F** clears clutter. First choose which apps stay visible in **Sliders → Focus**. Run **Focus** once, then use **Refocus** or the same shortcut whenever more apps appear. You can edit the list between passes. Each pass hides other visible regular apps across Spaces, leaving menu extras and already-hidden apps alone. At least one chosen app must be visible. Apps stay hidden when you quit Sightbar. Open an app normally whenever you want it back.
+**Control–Option–F** clears clutter. First choose which apps stay visible in **Sliders → Focus**. On the bar, click **Focus** or **Refocus** or highlight it and press **Return**. The bar closes when Focus runs. Click the chevron beside the label or press **↓** while highlighted to edit the list without hiding anything. If the list is empty or none of the chosen apps are visible, Sightbar opens settings automatically. Each pass hides other visible regular apps across Spaces, leaving menu extras and already-hidden apps alone. At least one chosen app must be visible. Apps stay hidden when you quit Sightbar. Open an app normally whenever you want it back.
 
 **Control–Option–A** opens **Bluetooth**. Known AirPods appear first. Click Connect or Disconnect for a single device. Disconnected battery readings are last-known values. The optional power control uses an undocumented macOS interface and asks for confirmation before switching everything off. macOS may request Bluetooth access. Some devices and profiles require Bluetooth Settings. For either shortcut, Sightbar tries the same key with Shift added if registration fails. Check the right-click menu for the registered keys.
 
@@ -49,15 +63,17 @@ Studio can combine the sources listed under **Readings** and **Buttons**. Connec
 
 1. Pick a starter, adjust the menus, or describe a new widget. Try “Show my AirPods battery and volume, warn me below 20%, and add mute and Bluetooth buttons.”
 2. Optionally generate a design with a model. Ask for changes with **Revise**. **Swap versions** compares the last two designs. The preview shows live readings with actions disabled.
-3. Save to the library or choose **Add to bar**. When all four slots are full you choose which widget moves back to the library. Open the saved widget to edit, export or remove it.
+3. Save to the library or choose **Add to bar**. Open the saved widget to edit, export or remove it.
 4. Share only the exported JSON. It contains the title, color, reading names, action names and warning threshold. Import opens an editable preview. See [the format and extension guide](../WIDGETS.md).
 
 ### Whisper Notes
 
-1. In Apple Shortcuts, create **Sightbar Whisper Notes** with a single [Whisper Notes](https://whispernotes.app/) action, **Get Last Transcription**. Leave the text as the output. Check the shortcut before enabling the integration because Sightbar runs it by name.
-2. In Studio, choose the **Whisper Notes** starter or ask for a widget that previews and copies your latest transcription. Studio uses sample text. Save the widget and open it.
-3. Click **Enable…**, select **Whisper Notes** in Integrations and save. The widget reopens and requests the last transcript. The badge only says **Notes**.
-4. **Copy note** copies the full transcription that matches the displayed excerpt. Use the refresh arrow or reopen the widget for a newer transcription. Closing the widget discards the text from Sightbar. The shortcut returns one transcription and supports text up to 2 MiB in this widget.
+1. For a latest-note fallback, create **Sightbar Whisper Notes** in Apple Shortcuts with just [Whisper Notes](https://whispernotes.app/)’ **Get Last Transcription** action. Leave the text as output. Check the shortcut before enabling the integration because Sightbar runs it by name.
+2. Save the **Whisper Notes** starter in Studio and enable **Whisper Notes** in Integrations. Studio only shows sample text.
+3. Open the chevron beside **Notes** and use **Choose folder…** to select the storage folder shown in Whisper Notes. Select the folder containing `messages.json`. macOS may ask to allow access. If the library is unavailable, Sightbar tries the shortcut for one note. Choose the folder again if you move your library.
+4. Click **Notes** or press **Return** on it to copy the latest transcription and dismiss the bar. The chevron opens up to five recent notes, newest first. Click a row or use **Tab** and **Return** to copy the full transcription and close just the panel. **Refresh** reloads the list. Closing the panel clears the text from Sightbar.
+
+Sightbar skips deleted and blank notes. The local library limit is 64 MiB and the copy limit is 2 MiB per note. Widgets combining Whisper Notes with other readings or actions use the shortcut for a single preview.
 
 ### Models and privacy
 
@@ -77,7 +93,7 @@ Choose **Sliders → Running apps** or start typing a name on the bar. The app l
 - Drag sideways to sort. When there’s more than one page, use the arrows or the left and right keys. Group changes and ordering are saved locally.
 - All includes regular macOS apps and standalone third-party background utilities. System services and common helpers are filtered out. Multiple instances of the same app share one icon. Some menu-only utilities ignore reopen requests. Choose **Enable app menus…** in Settings to request Accessibility permission. No permission is needed to switch between ordinary apps.
 
-This version uses a small floating control on the primary display. It can cover a small part of another app’s title bar. Move it or switch to the native icon as needed.
+The optional floating control can cover a small part of another app’s title bar on the primary display. Move it or switch to the native icon as needed.
 
 ## App widgets
 

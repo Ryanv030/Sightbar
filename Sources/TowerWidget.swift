@@ -176,7 +176,7 @@ private struct TowerPanel:View {
                         .monospacedDigit().lineLimit(1).help("This Mac · Checks every 2 seconds")
                 } else { Text("This Mac") }
                 Spacer()
-                if !UserDefaults.standard.bool(forKey:"nativeLauncher") {
+                if UserDefaults.standard.object(forKey:"nativeLauncher") as? Bool == false {
                     Toggle("Beside glasses",isOn:$source.showInHandle).toggleStyle(.checkbox).controlSize(.small)
                         .tint(Color.lime).panelAction { source.showInHandle.toggle() }
                 }

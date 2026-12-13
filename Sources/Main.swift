@@ -30,10 +30,13 @@ private final class Host: NSObject, NSApplicationDelegate {
     private var screen: NSScreen?
     private var sourceX: CGFloat?
     private var subscription: AnyCancellable?
-    private var native: Bool {
-        get { UserDefaults.standard.bool(forKey:"nativeLauncher") }
-        set { UserDefaults.standard.set(newValue,forKey:"nativeLauncher") }
-    }
+    private var native:Bool { library.native }
+    private var strip:MenuStrip?
+    private var lastReadings = [MenuReading]()
+    private var lastLimit:CGFloat = 0
+    private var lastMenuColor:Bool?
+    private var lastMenuFrame = NSRect.zero
+    private var menuSubscription:AnyCancellable?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         if let path = argument("--icon") {
@@ -45,8 +48,8 @@ private final class Host: NSObject, NSApplicationDelegate {
         library.refresh()
         refreshTimer = Timer.scheduledTimer(withTimeInterval:15,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.shelf.isVisible else { return }
-                self.library.refresh()
+                guard let self else { return }
+                self.library.refresh(menuOnly:!self.shelf.isVisible)
             }
         }
         towerSubscription = library.tower.objectWillChange.receive(on:RunLoop.main).sink { [weak self] _ in
@@ -57,7 +60,8 @@ private final class Host: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.refreshTower() }
         }
         readoutSubscription = meters.objectWillChange.receive(on:RunLoop.main).sink { [weak self] _ in self?.updateReadout() }
-        meters.start(network:library.network) { [weak self] in self?.shelf.isVisible == true || self?.detail != nil }
+        meters.start(library:library,visible:{ [weak self] in self?.shelf.isVisible == true || self?.detail != nil },
+                     menuTick:{ [weak self] in self?.updateMenu() })
         updateReadout()
         screen = NSScreen.main
         model.available = (screen?.visibleFrame.width ?? 1200)-24
@@ -73,12 +77,25 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
         studio.onReturn = { [weak self] in self?.openStudio() }
         installControl()
+        menuSubscription = library.objectWillChange.receive(on:RunLoop.main).sink { [weak self] in
+            guard let self else { return }
+            if self.native != (self.status != nil) {
+                self.installControl()
+                self.placeShelf()
+            } else { self.updateMenu() }
+        }
         registerShortcut()
         if CommandLine.arguments.contains("--diagnostics") {
             print("Sightbar",Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") ?? "",Bundle.main.bundlePath)
             print("Hotkeys",shortcuts.keys.sorted(),quickKey.rawValue,library.focus.shortcut,library.bluetooth.shortcut,library.tower.shortcut)
             print("Accessibility",AXIsProcessTrusted(),"Widgets",library.all.count)
             fflush(stdout)
+            DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
+                guard let self, let button = self.status?.button else { return }
+                print("Native bar",self.strip?.parts.count ?? 0,"displayed",self.strip?.overflow.count ?? 0,"overflow",button.bounds,button.window?.frame as Any,
+                      "visible",button.window?.occlusionState.contains(.visible) == true,"screen",button.window?.screen != nil)
+                fflush(stdout)
+            }
         }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification,
@@ -135,7 +152,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     private func refreshTower() {
-        if (!native && library.tower.gate.enabled && library.tower.showInHandle) || (shelf.isVisible && library.needsTower) {
+        if (!native && library.tower.gate.enabled && library.tower.showInHandle) || library.menuNeedsTower || (shelf.isVisible && library.needsTower) {
             library.tower.refresh()
         }
     }
@@ -197,8 +214,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         lastShortcut = id
         lastPress = now
         if id == 4 {
-            if shelf.isVisible { closeShelf() }
-            if !library.focus.apply() { openShelf(); showWidget(.app(library.focus.id)) }
+            runFocus()
             return
         }
         if id == 3 || id == 5 || id == 6 {
@@ -208,6 +224,64 @@ private final class Host: NSObject, NSApplicationDelegate {
             if model.browsingApps { backToWidgets() }
             showWidget(target)
         } else { toggleWindow() }
+    }
+
+    private func activate(_ stop:ShelfStop) {
+        library.highlighted = stop
+        let item = stop.widget
+        if item == .fans {
+            toggleFans()
+        } else if stop.menu || !library.hasMenu(item) {
+            showWidget(item)
+        } else if item == .app(library.focus.id) {
+            runFocus()
+        } else if library.notes.enabled {
+            closeWidget()
+            library.notes.refresh(recent:true) { [weak self] in
+                guard let self else { return }
+                let notes = self.library.notes
+                notes.copy { self.closeShelf() }
+                if !notes.status.isEmpty { self.showHint(notes.status) }
+                notes.clear()
+            }
+        } else {
+            showWidget(item)
+        }
+    }
+
+    private func toggleFans() {
+        guard !meters.controls.busy else { return }
+        closeWidget()
+        guard AXIsProcessTrusted() else {
+            closeShelf()
+            let alert = NSAlert()
+            alert.messageText = "Allow Sightbar to switch fan presets"
+            alert.informativeText = "Enable Sightbar in Privacy & Security → Accessibility, then try again. Sightbar uses the Macs Fan Control menu to switch between Automatic and Full blast."
+            alert.addButton(withTitle:"Open Accessibility")
+            alert.addButton(withTitle:"Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+            }
+            return
+        }
+        meters.controls.select(nil) { [weak self] success in
+            guard let self, self.shelf.isVisible, self.detail == nil else { return }
+            self.showHint(self.meters.controls.note)
+            if success {
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.6) { [weak self] in self?.showHint(nil) }
+            }
+        }
+    }
+
+    private func runFocus() {
+        if library.focus.apply() {
+            closeShelf()
+        } else {
+            if !shelf.isVisible { openShelf() }
+            if model.browsingApps { backToWidgets() }
+            let target = Widget.app(library.focus.id)
+            if showing != target { showWidget(target) }
+        }
     }
 
     @objc private func selectKey(_ sender:NSMenuItem) {
@@ -257,6 +331,7 @@ private final class Host: NSObject, NSApplicationDelegate {
 
     private func installControl() {
         if let status { NSStatusBar.system.removeStatusItem(status); self.status = nil }
+        strip = nil
         if native {
             handle.orderOut(nil)
             let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
@@ -270,6 +345,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             status = item
             updateReadout()
         } else {
+            updateReadout()
             placeHandle()
             handle.orderFrontRegardless()
         }
@@ -290,19 +366,22 @@ private final class Host: NSObject, NSApplicationDelegate {
     @objc private func screensChanged() {
         closeShelf()
         screen = NSScreen.screens.first
+        strip = nil
+        updateReadout()
         placeHandle()
     }
 
     private func makeShelf() {
         let view = Shelf(model:model,library:library,meters:meters,launch:{ [weak self] guest, force in self?.launch(guest,forceApp:force) },
                          widget:{ [weak self] kind in self?.showWidget(kind) },
+                         activate:{ [weak self] stop in self?.activate(stop) },
                          permission:{ [weak self] in self?.enableMenus() },
                          back:{ [weak self] in self?.backToWidgets() },
                          hint:{ [weak self] text in self?.showHint(text) })
         let rect = NSRect(x:0,y:0,width:Shelf.width(model,library),height:Shelf.height(model))
         shelf = LauncherWindow(contentRect:rect,styleMask:[.borderless],backing:.buffered,defer:false)
         shelf.key = { [weak self] event in self?.key(event) ?? false }
-        shelf.title = "Sightbar widgets"
+        shelf.title = "Active widget bar"
         shelf.isReleasedWhenClosed = false
         shelf.isOpaque = false
         shelf.backgroundColor = .clear
@@ -361,36 +440,38 @@ private final class Host: NSObject, NSApplicationDelegate {
         guard !studio.fileDialog else { return }
         // Shortcuts briefly takes focus to show its menu-bar UI. Closing
         // here would cancel the very request we just started.
-        guard library.notes.busy, let detail,
+        guard library.notes.busy, let window = detail ?? shelf,
               NoteHandoff.isHelper(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else {
             closeShelf()
             return
         }
         noteHandoff?.cancel()
-        noteHandoff = Task { [weak self,weak detail] in
+        noteHandoff = Task { [weak self,weak window] in
             // Let permission prompts finish. Never revive a dismissed panel
             // or take focus from an unrelated app the user switched to.
             let deadline = ContinuousClock.now + .seconds(WhisperNotes.timeout + 1)
             while ContinuousClock.now < deadline {
                 do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
-                guard let self,let detail,self.detail === detail,!NSApp.isActive else { return }
+                guard let self,let window,(self.detail ?? self.shelf) === window,!NSApp.isActive else { return }
                 let front = NSWorkspace.shared.frontmostApplication
                 switch NoteHandoff.decide(frontPID:front?.processIdentifier,bundle:front?.bundleIdentifier,
                                           previous:self.previousApp,busy:self.library.notes.busy) {
                 case .wait: continue
                 case .restore:
                     NSApp.activate(ignoringOtherApps:true)
-                    detail.makeKeyAndOrderFront(nil)
+                    window.makeKeyAndOrderFront(nil)
                 case .dismiss: self.closeShelf()
                 }
                 return
             }
-            if let self,let detail,self.detail === detail,!NSApp.isActive { self.closeShelf() }
+            if let self,let window,(self.detail ?? self.shelf) === window,!NSApp.isActive { self.closeShelf() }
         }
     }
 
     private func openShelf(at click: NSPoint? = nil) {
         if !shelf.isVisible {
+            // Establish a fresh baseline after the slower background sampling interval.
+            library.network.tick(visible:true)
             previousApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
             (handle.contentView as? Handle)?.didOpenShelf()
         }
@@ -414,7 +495,47 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func updateMenu() {
+        guard native, let status,let button = status.button else { return }
+        let readings = library.displayed.map { MenuReading.make($0,library:library,meters:meters) }
+        let screen = button.window?.screen ?? NSScreen.screens.first
+        if let window = button.window, lastMenuFrame != window.frame,
+           CommandLine.arguments.contains("--diagnostics") {
+            lastMenuFrame = window.frame
+            print("Menu placement",window.frame,"on display",window.screen != nil,"showing",strip?.parts.count ?? 0)
+            fflush(stdout)
+        }
+        let space = screen?.auxiliaryTopRightArea?.width ?? (screen?.frame.width ?? 1200)/2
+        var limit = min(360,max(130,space*0.45))
+        // The status window is right-aligned. Leave room for the system's
+        // margins and keep the left edge clear of the camera housing.
+        let padding:CGFloat = 4
+        if strip == nil || button.window?.screen == nil || button.window?.frame.height == 0 {
+            // A crowded menu may park a new status item entirely off screen.
+            // Request just the glasses until macOS gives us an actual position.
+            limit = 22
+        } else if let area = screen?.auxiliaryTopRightArea,let frame = button.window?.frame,
+           frame.maxX > area.minX,frame.maxX <= area.maxX,frame.width > 0 {
+            let margins = max(0,frame.width-button.bounds.width) + padding
+            limit = min(limit,max(22,floor(frame.maxX-area.minX-margins)))
+        }
+        guard strip == nil || readings != lastReadings || lastLimit != limit || lastMenuColor != library.menuColor else { return }
+        lastReadings = readings
+        lastLimit = limit
+        lastMenuColor = library.menuColor
+        let current = MenuStrip(readings,limit:limit)
+        strip = current
+        let size = current.width+padding
+        if status.length != size { status.length = size }
+        button.imageScaling = .scaleNone
+        button.image = current.image(color:library.menuColor)
+        let labels = readings.map { $0.help }
+        button.toolTip = (["Sightbar"] + labels + ["Right-click to customize"]).joined(separator:"\n")
+        button.setAccessibilityLabel((["Sightbar"] + labels).joined(separator:", "))
+    }
+
     private func updateReadout() {
+        if native { updateMenu(); return }
         guard let badge = handle.contentView as? Handle else { return }
         let tower = library.tower
         let width = badge.display(meters.reading,index:meters.index,visible:meters.showRPM,
@@ -423,9 +544,6 @@ private final class Host: NSObject, NSApplicationDelegate {
             handle.setContentSize(NSSize(width:width,height:Handle.size.height))
             placeHandle()
         }
-        status?.length = meters.showRPM ? NSStatusItem.variableLength : NSStatusItem.squareLength
-        status?.button?.title = meters.showRPM ? "  \(meters.reading) RPM" : ""
-        status?.button?.imagePosition = meters.showRPM ? .imageLeading : .imageOnly
     }
 
     @objc private func toggleReading() {
@@ -467,7 +585,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     private func panelOrigin(_ size:CGSize,for kind:Widget) -> NSPoint {
         let anchor = shelf.isVisible ? shelf.frame : handle.frame
         let area = (shelf.isVisible ? screen : NSScreen.screens.first)?.visibleFrame ?? anchor
-        let offset = shelf.isVisible && !model.browsingApps && kind != .organize && kind != .studio && kind != .integrations ? library.offset(kind) : 0
+        let offset = shelf.isVisible && !model.browsingApps && kind != .organize && kind != .studio && kind != .integrations ? library.layout(available:model.available).offset(kind) : 0
         let x = anchor.midX + offset - size.width/2
         return NSPoint(x:floor(max(area.minX+8,min(area.maxX-size.width-8,x))),y:anchor.minY-size.height-6)
     }
@@ -475,7 +593,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     private func closeWidget() {
         noteHandoff?.cancel()
         noteHandoff = nil
-        guard detail != nil else { return }
+        guard detail != nil else { library.notes.clear(); return }
         detail?.orderOut(nil)
         detail = nil
         showing = nil
@@ -523,7 +641,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             root = AnyView(StudioView(model:studio,library:library,meters:meters,close:close,
                 open:{ [weak self] item in self?.showWidget(item) }))
         } else if case .custom(let id) = kind, let design = library.design(id) {
-            if snapshotPath == nil && design.readings.contains(.whisper) { library.notes.refresh() }
+            if snapshotPath == nil && design.readings.contains(.whisper) { library.notes.refresh(recent:design.isNotes) }
             root = AnyView(CustomPanel(id:id,design:design,meters:meters,library:library,studio:studio,
                 open:{ [weak self] item in self?.showWidget(item) },close:close))
         } else if kind == .organize {
@@ -596,6 +714,12 @@ private final class Host: NSObject, NSApplicationDelegate {
             }
             return true
         }
+        if !model.browsingApps, event.keyCode == kVK_DownArrow,
+           event.modifierFlags.intersection([.shift,.option,.control]).isEmpty,
+           let target = library.highlighted?.widget, (library.hasMenu(target) || target == .app(library.bluetooth.id)), library.pinned.contains(target) {
+            if !event.isARepeat { showWidget(target) }
+            return true
+        }
         if let action = BrowseKey(event,horizontal:!model.browsingApps) {
             showHint(nil)
             if model.browsingApps {
@@ -604,9 +728,12 @@ private final class Host: NSObject, NSApplicationDelegate {
                     else if guest.id == Instruments.fanApp { showWidget(.fans) }
                     else { launch(guest) }
                 }
-            } else if let target = action.target(in:library.pinned + [.organize],from:library.highlighted) {
-                library.highlighted = target
-                if action == .open { showWidget(target) }
+            } else if let target = action.target(in:library.stops,from:library.highlighted) {
+                if action == .open {
+                    if !event.isARepeat { activate(target) }
+                } else {
+                    library.highlighted = target
+                }
             }
             return true
         }
@@ -626,9 +753,9 @@ private final class Host: NSObject, NSApplicationDelegate {
             guard event.modifierFlags.intersection([.control,.option,.function]).isEmpty,
                   let text = event.characters, !text.isEmpty, text.allSatisfy({ $0.isLetter || $0.isNumber || " .-_".contains($0) }) else { return false }
             if !model.browsingApps {
-                if let slot = Int(text), (1...WidgetLibrary.limit).contains(slot) {
+                if let slot = Int(text), (1...9).contains(slot) {
                     if library.pinned.indices.contains(slot-1) {
-                        library.highlighted = library.pinned[slot-1]
+                        library.highlighted = ShelfStop(widget:library.pinned[slot-1],menu:library.hasMenu(library.pinned[slot-1]))
                         showWidget(library.pinned[slot-1])
                     }
                     return true
@@ -642,9 +769,46 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     @objc private func clicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp { options() }
-        else if shelf.isVisible { closeShelf() }
-        else { openShelf(at:NSEvent.mouseLocation) }
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true { options(); return }
+        if event?.modifierFlags.contains(.option) == true { toggleCompact(); return }
+        let point = NSEvent.mouseLocation
+        var target:Widget?
+        if let event,event.type == .leftMouseUp,let button = status?.button,let window = button.window,let strip {
+            let location = event.window === window ? event.locationInWindow : window.convertPoint(fromScreen:point)
+            let local = button.convert(location,from:nil)
+            target = strip.target(at:local.x - (button.bounds.width-strip.width)/2)
+        }
+        if target == .organize {
+            let menu = NSMenu()
+            addOverflow(to:menu)
+            menu.addItem(.separator())
+            menu.addItem(withTitle:"Customize Sightbar…",action:#selector(editWidgets),keyEquivalent:"").target = self
+            menu.popUp(positioning:nil,at:point,in:nil)
+        } else if let target {
+            if showing == target { closeShelf(); return }
+            if !shelf.isVisible { openShelf(at:point) }
+            if model.browsingApps { backToWidgets() }
+            if library.pinned.contains(target) { library.highlighted = ShelfStop(widget:target) }
+            showWidget(target)
+        } else if shelf.isVisible { closeShelf() }
+        else { openShelf(at:point) }
+    }
+
+    private func addOverflow(to menu:NSMenu) {
+        for item in strip?.overflow ?? [] {
+            let action = menu.addItem(withTitle:library.title(item),action:#selector(openOverflow(_:)),keyEquivalent:"")
+            action.representedObject = item.id
+            action.target = self
+        }
+    }
+
+    @objc private func openOverflow(_ sender:NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let item = library.displayed.first(where:{ $0.id == id }) else { return }
+        if !shelf.isVisible { openShelf() }
+        if model.browsingApps { backToWidgets() }
+        showWidget(item)
     }
 
     private func toggleWindow() {
@@ -657,9 +821,13 @@ private final class Host: NSObject, NSApplicationDelegate {
         func action(_ title:String,_ selector:Selector) {
             menu.addItem(withTitle:title,action:selector,keyEquivalent:"").target = self
         }
+        if native,strip?.overflow.isEmpty == false {
+            addOverflow(to:menu)
+            menu.addItem(.separator())
+        }
+        action("Customize Sightbar…",#selector(editWidgets))
         action("Widget Studio…",#selector(openStudio))
         action("Integrations…",#selector(openIntegrations))
-        action("Edit widgets…",#selector(editWidgets))
         action("Agent Control Tower" + (shortcuts[6] == nil ? "" : "  " + library.tower.shortcut),#selector(openTower))
         action("Bluetooth" + (shortcuts[5] == nil ? "" : "  " + library.bluetooth.shortcut),#selector(openBluetooth))
         action(library.focus.actionTitle + (shortcuts[4] == nil ? "" : "  " + library.focus.shortcut),#selector(applyFocus))
@@ -677,7 +845,12 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
         menu.addItem(withTitle:"Sunglasses shortcut · "+quickKey.rawValue,action:nil,keyEquivalent:"").submenu = bindings
         if shortcuts[3] != nil { menu.addItem(withTitle:"Grok Bot  ⌃⌥G",action:nil,keyEquivalent:"") }
-        action(meters.showRPM ? "Hide RPM beside glasses" : "Show RPM beside glasses",#selector(toggleReading))
+        if native {
+            action(library.menuColor ? "Use monochrome" : "Use Sightbar colors",#selector(toggleMenuColor))
+            action(library.compact ? "Show persistent widgets" : "Glasses only",#selector(toggleCompact))
+        } else {
+            action(meters.showRPM ? "Hide RPM beside glasses" : "Show RPM beside glasses",#selector(toggleReading))
+        }
         if !native && library.tower.gate.enabled {
             action(library.tower.showInHandle ? "Hide T3 beside glasses" : "Show T3 beside glasses",#selector(toggleTowerReading))
         }
@@ -712,10 +885,11 @@ private final class Host: NSObject, NSApplicationDelegate {
         placeHandle()
         placeShelf()
     }
+    @objc private func toggleMenuColor() { library.menuColor.toggle() }
+    @objc private func toggleCompact() { library.compact.toggle() }
     @objc private func switchControl() {
-        native.toggle()
+        library.native.toggle()
         refreshTower()
-        installControl()
         openShelf()
     }
     @objc private func quit() { NSApp.terminate(nil) }

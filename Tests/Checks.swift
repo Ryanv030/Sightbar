@@ -57,6 +57,7 @@ import Carbon.HIToolbox
         try oauthChecks()
         try await signOutChecks(defaults)
         checkLibrary(defaults)
+        checkPersistent()
         let ids = ["1Password","Messages","Chrome","Xcode","Figma","Slack"]
         let tabs: [Group] = [.tools,.chat,.web,.dev,.create,.chat]
         let apps = ids.enumerated().map { i,name in
@@ -142,15 +143,20 @@ import Carbon.HIToolbox
         notes.setAccess(true)
         notes.refresh()
         while notes.busy { await Task.yield() }
-        precondition(notes.text == sample && notes.excerpt.count == 800 && !notes.copied && board.string(forType:.string) == nil)
-        notes.copy(to:board)
-        precondition(notes.copied && board.string(forType:.string) == sample)
+        precondition(notes.text == sample && notes.excerpt.count == 800 && board.string(forType:.string) == nil)
+        var dismissed = false
+        notes.copy(to:board) {
+            precondition(board.string(forType:.string) == sample)
+            dismissed = true
+            notes.clear()
+        }
+        precondition(dismissed && notes.text == nil && board.string(forType:.string) == sample)
         notes.refresh()
         notes.setAccess(false)
         await Task.yield()
         board.clearContents()
-        notes.copy(to:board)
-        precondition(notes.text == nil && !notes.copied && board.string(forType:.string) == nil)
+        notes.copy(to:board) { preconditionFailure("Disabled copy dismissed the panel") }
+        precondition(notes.text == nil && board.string(forType:.string) == nil)
         let failure = WhisperNotes(read:{ throw StudioError("Fixture failure") })
         failure.setAccess(true)
         failure.refresh()
@@ -163,7 +169,40 @@ import Carbon.HIToolbox
         library.setIntegrations([])
         precondition(!library.notes.enabled)
         defaults.removeObject(forKey:"integrations")
-        print("Passed Whisper Notes generation, access, cancellation, decoding and full-text copy.")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let messages = Data("""
+        [{"createdAt":3,"text":"third"},{"createdAt":9,"text":"discard","isDeleted":true},
+         {"createdAt":7,"text":"   "},{"createdAt":4,"text":"fourth"},{"createdAt":1,"text":"old"},
+         {"createdAt":6,"text":"latest"},{"createdAt":2,"text":"second"},{"createdAt":5,"text":"fifth"}]
+        """.utf8)
+        try messages.write(to:folder.appendingPathComponent("messages.json"))
+        let suite = UUID().uuidString
+        let local = UserDefaults(suiteName:suite)!
+        defer { local.removePersistentDomain(forName:suite) }
+        local.set(folder.path,forKey:"whisperLibraryFolder")
+        local.set(["builtin:focus"],forKey:"widgetPins")
+        let bar = WidgetLibrary(defaults:local)
+        let item = bar.install(.whisper,id:nil,pin:true)!
+        let focus = Widget.app(bar.focus.id)
+        precondition(bar.stops == [ShelfStop(widget:focus),ShelfStop(widget:focus,menu:true),
+                                   ShelfStop(widget:item),ShelfStop(widget:item,menu:true),ShelfStop(widget:.organize)])
+        let history = WhisperNotes(defaults:local,read:{ "Shortcut fallback" })
+        history.setAccess(true)
+        history.refresh(recent:true) { history.copy(to:board) {} }
+        while history.busy { await Task.yield() }
+        precondition(history.entries.map(\.text) == ["latest","fifth","fourth","third","second"])
+        precondition(board.string(forType:.string) == "latest")
+        history.copy(history.entries[3].id,to:board) { history.clear() }
+        precondition(history.entries.isEmpty && board.string(forType:.string) == "third")
+        history.refresh(recent:true) { preconditionFailure("Cancelled copy") }
+        history.clear()
+        local.removeObject(forKey:"whisperLibraryFolder")
+        history.refresh(recent:true)
+        while history.busy { await Task.yield() }
+        precondition(history.text == "Shortcut fallback" && history.entries.count == 1)
+        print("Passed split controls, Whisper history, latest and selected copy, cancellation and fallback.")
     }
 
     @MainActor static func checkNetwork() throws {
@@ -171,7 +210,12 @@ import Carbon.HIToolbox
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
         let design = try Recipe.parse(Data(contentsOf:URL(fileURLWithPath:"Examples/Network.json")))
-        precondition(design == .network && Recipe.starters.contains(design))
+        precondition(design == .network && Recipe.starters.contains(design) && design.pairedRates)
+        var custom = design
+        custom.readings = [.session,.download,.upload,.dataToday]
+        precondition(!custom.pairedRates)
+        custom.readings = [.dataToday,.download]
+        precondition(!custom.pairedRates)
         let midnight = Calendar.current.startOfDay(for:Date())
         func time(_ offset:Double) -> Date { midnight.addingTimeInterval(offset) }
         var sample:[String:Traffic]? = ["en0":Traffic(down:8_000_000_000,up:60)]
@@ -201,7 +245,38 @@ import Carbon.HIToolbox
         precondition(meter.session.total == 0)
         meter.setActive(false,now:time(5))
         precondition(NetworkMeter(defaults:defaults).day.bytes.total == 30)
-        precondition(Traffic.format(2_410_000_000) == "2.41 GB")
+        precondition(Traffic.formatTotal(2_410_000_000) == "2.41 GB")
+        precondition(Traffic.formatTotal(615_000_000) == "0.615 GB")
+        precondition(Traffic.formatTotal(1) == "<0.001 GB")
+        precondition(Traffic.formatRate(0) == "0 Kbps")
+        precondition(Traffic.formatRate(1) == "<0.1 Kbps")
+        precondition(Traffic.formatRate(25_000) == "200.0 Kbps")
+        precondition(Traffic.formatRate(124_999).hasSuffix(" Kbps"))
+        precondition(Traffic.formatRate(125_000) == "1.0 Mbps")
+        precondition(Traffic.formatRate(12_500_000) == "100.0 Mbps")
+        meter.setActive(true,now:time(6))
+        sample = ["en1":Traffic(down:10_000,up:10_000)]
+        meter.tick(visible:false,now:time(21))
+        precondition(meter.speed == nil)
+        sample = ["en1":Traffic(down:1_870_000,up:337_000)]
+        meter.tick(visible:true,now:time(22.5))
+        precondition(meter.speed == Traffic(down:1_240_000,up:218_000))
+        meter.tick(visible:true,now:time(23.5))
+        precondition(meter.speed == Traffic(down:744_000,up:130_800))
+        for t in [24.5,25.5,26.5] { meter.tick(visible:true,now:time(t)) }
+        // One second of the initial 1.5-second burst remains in the window.
+        precondition(meter.speed == Traffic(down:248_000,up:43_600))
+        meter.tick(visible:true,now:time(27.5))
+        precondition(meter.speed == Traffic())
+        precondition(meter.session == Traffic(down:1_861_000,up:328_000))
+        sample = ["en1":Traffic(down:14_370_000,up:337_000)]
+        meter.tick(visible:true,now:time(28.5))
+        precondition(meter.speed == Traffic(down:2_500_000,up:0))
+        meter.tick(visible:false,now:time(43.5))
+        precondition(meter.speed == nil)
+        meter.tick(visible:true,now:time(44.5))
+        precondition(meter.speed == Traffic())
+        meter.setActive(false,now:time(45))
         let library = WidgetLibrary(defaults:defaults)
         let item = library.install(design,id:nil,pin:false)!
         precondition(library.network.started == nil)
@@ -244,15 +319,28 @@ import Carbon.HIToolbox
         defaults.set([Integration.grok.rawValue,Integration.tokens.rawValue],forKey:"integrations")
         defaults.set([Integration.grok.rawValue,Integration.tokens.rawValue,Widget.fans.id,Widget.sound.id],forKey:"widgetPins")
         let library = WidgetLibrary(defaults:defaults)
-        precondition(library.install(sample,id:nil,pin:true) == nil)
-        let replaced = library.pinned[1]
-        let pinned = library.install(sample,id:nil,pin:true,replace:replaced)!
+        let original = library.pinned
+        let pinned = library.install(sample,id:nil,pin:true)!
         guard case .custom(let id) = pinned else { fatalError() }
-        precondition(library.unpinned.contains(replaced))
+        precondition(library.pinned == original + [pinned])
         let newer = Recipe.starters[1]
         precondition(library.install(newer,id:id,pin:true) == pinned)
         let copy = WidgetLibrary(defaults:defaults)
-        precondition(copy.saved.count == 1 && copy.design(id) == newer && copy.pinned[1] == pinned)
+        precondition(copy.saved.count == 1 && copy.design(id) == newer && copy.pinned == original + [pinned])
+        let layouts = WidgetLibrary(defaults:defaults)
+        for _ in 0..<12 { precondition(layouts.install(.network,id:nil,pin:true) != nil) }
+        layouts.toggle(.app(layouts.focus.id))
+        let longBar = WidgetLibrary(defaults:defaults)
+        precondition(longBar.pinned.count == 18 && longBar.pinned == layouts.pinned)
+        precondition(longBar.network.started != nil)
+        let narrow = longBar.layout(available:420)
+        precondition(narrow.pages.count > 1 && narrow.pages.flatMap { $0 } == longBar.pinned)
+        for pin in longBar.pinned {
+            longBar.highlighted = ShelfStop(widget:pin)
+            let page = longBar.layout(available:420)
+            precondition(page.visible.contains(pin))
+            precondition(abs(page.offset(pin)) + pin.width/2 <= page.width/2)
+        }
         copy.remove(id)
         precondition(copy.saved.isEmpty && !copy.pinned.contains(pinned))
         defaults.removeObject(forKey:"widgetPins")
@@ -274,6 +362,10 @@ import Carbon.HIToolbox
         let nextPass = FocusPlan(kept:keeps,visible:[keeps[1],"new","other","other"])!
         precondition(nextPass.others == ["new","other"] && nextPass.anchor == keeps[1])
         precondition(FocusPlan(kept:keeps + ["new"],visible:keeps + ["new"])?.others == [])
+        precondition(FanPreset.toggleTarget(automatic:true,full:false) == .full)
+        precondition(FanPreset.toggleTarget(automatic:false,full:true) == .automatic)
+        precondition(FanPreset.toggleTarget(automatic:true,full:true) == nil)
+        precondition(FanPreset.toggleTarget(automatic:false,full:false) == nil)
         precondition(FanPreset.index(for:.full,in:["Automatic","Full blast","Others"]) == 1)
         precondition(FanPreset.index(for:.full,in:["Automatic","Full blast","Full blast"]) == nil)
         precondition(FanPreset.index(for:.automatic,in:["Automatic","Custom"]) == nil)
@@ -367,6 +459,59 @@ import Carbon.HIToolbox
         print("Passed local sign-out, revocation retry, offline handling and returning login checks.")
     }
 
+    @MainActor static func checkPersistent() {
+        let suite = "SightbarMenu-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        defaults.set(true,forKey:"nativeLauncher")
+        defaults.set(true,forKey:"showRPM")
+        let library = WidgetLibrary(defaults:defaults)
+        precondition(library.displayed == [.fans] && library.menuColor)
+        library.menuColor = false
+        let tower = Widget.app(library.tower.id)
+        library.toggle(tower,inMenu:true)
+        precondition(!library.menuNeedsTower)
+        library.setIntegrations([.tower])
+        library.toggle(tower,inMenu:true)
+        let net = library.install(.network,id:nil,pin:false)!
+        library.toggle(net,inMenu:true)
+        library.move(net,by:-2,inMenu:true)
+        precondition(library.displayed == [net,.fans,tower] && library.pinned == [.fans,.sound])
+        precondition(library.menuNeedsTower && library.menuNeedsNetwork && library.network.started != nil)
+        library.compact = true
+        precondition(library.displayed.isEmpty && library.network.started == nil)
+        let copy = WidgetLibrary(defaults:defaults)
+        precondition(!copy.menuColor && copy.compact && copy.persistent == [net,.fans,tower])
+        copy.compact = false
+        precondition(copy.network.started != nil)
+        copy.native = false
+        precondition(copy.displayed.isEmpty && copy.network.started == nil)
+        copy.native = true
+        copy.setIntegrations([])
+        precondition(copy.persistent == [net,.fans])
+        if case .custom(let id) = net { copy.remove(id) }
+        copy.toggle(.fans,inMenu:true)
+        precondition(WidgetLibrary(defaults:defaults).persistent.isEmpty)
+        let readings = [MenuReading(widget:tower,text:"T3  ▶︎4  !1  ✓6"),
+                        MenuReading(widget:net,text:"↓ 125.4 Mbps",second:"↑ 36.2 Mbps"),
+                        MenuReading(widget:.fans,text:"4200 RPM")]
+        let strip = MenuStrip(readings,limit:360)
+        precondition(strip.parts.count == 3 && strip.overflow.isEmpty && strip.target(at:10) == nil)
+        for part in strip.parts { precondition(strip.target(at:part.range.lowerBound+5) == part.reading.widget) }
+        let small = MenuStrip(readings,limit:140)
+        precondition(!small.overflow.isEmpty && small.width <= 140 && small.target(at:small.width-4) == .organize)
+        let t3 = MenuReading(widget:tower,text:"T3  ▶︎4 !1 ✓6",shortened:"▶︎4 !1 ✓6")
+        let compact = MenuStrip([t3],limit:86)
+        precondition(compact.parts.count == 1 && compact.parts[0].short && compact.width <= 86)
+        let narrow = MenuStrip([t3,readings[1]],limit:42)
+        precondition(narrow.width <= 42 && narrow.target(at:10) == nil && narrow.target(at:38) == tower)
+        precondition(narrow.overflow == [net] && narrow.image(color:true).tiffRepresentation != nil)
+        let tiny = MenuStrip([t3],limit:30)
+        precondition(tiny.width <= 30 && tiny.target(at:12) == nil && tiny.overflow == [tower])
+        precondition(strip.image(color:false).isTemplate && !strip.image(color:true).isTemplate)
+        print("Passed persistent pins, independent ordering, access changes, compact mode, menu hit targets and overflow.")
+    }
+
     @MainActor static func checkLibrary(_ defaults:UserDefaults) {
         let model = GuestList(defaults:defaults,apps:[])
         let grok = Widget.app("com.anysphere.sand")
@@ -395,19 +540,20 @@ import Carbon.HIToolbox
         defaults.set([grok.id,tokens.id,Widget.fans.id,Widget.sound.id],forKey:"widgetPins")
         let library = WidgetLibrary(defaults:defaults)
         precondition(library.pinned == [grok, tokens, .fans, .sound])
-        precondition(Shelf.width(model,library) == 520 && Shelf.height(model) == 44)
-        precondition(library.offset(grok) == -196 && library.offset(.organize) == 238)
+        let row = library.layout(available:model.available)
+        precondition(Shelf.width(model,library) == 456 && Shelf.height(model) == 44)
+        precondition(row.offset(grok) == -164 && row.offset(.organize) == 206)
         library.move(.fans,by:-1)
         precondition(library.pinned == [grok, .fans, tokens, .sound])
         library.toggle(grok)
         precondition(library.lookup(grok.id) != nil && library.unpinned.contains(grok))
         precondition(WidgetLibrary(defaults:defaults).pinned == [.fans,tokens,.sound])
         for item in library.pinned { library.toggle(item) }
-        precondition(library.width == 44 && library.offset(.organize) == 0)
+        precondition(library.layout(available:500).width == 44 && library.layout(available:500).offset(.organize) == 0)
         precondition(WidgetLibrary(defaults:defaults).pinned.isEmpty)
         library.toggle(.sound)
         library.toggle(.organize)
-        precondition(library.pinned == [.sound] && library.width == 157)
+        precondition(library.pinned == [.sound] && library.layout(available:500).width == 157)
         defaults.set(["missing",grok.id,grok.id,tokens.id],forKey:"widgetPins")
         precondition(WidgetLibrary(defaults:defaults).pinned == [grok,tokens])
         defaults.removeObject(forKey:"widgetPins")

@@ -15,10 +15,11 @@ struct Shelf: View {
     let meters: Instruments
     let launch: (Guest, Bool) -> Void
     let widget: (Widget) -> Void
+    let activate: (ShelfStop) -> Void
     let permission: () -> Void
     let back: () -> Void
     let hint: (String?) -> Void
-    @State private var widgetHover: Widget?
+    @State private var widgetHover:ShelfStop?
     @State private var hover: String?
     @State private var drag: String?
     @State private var delta = CGSize.zero
@@ -27,7 +28,7 @@ struct Shelf: View {
     static func height(_ model:GuestList) -> CGFloat { model.browsingApps ? 98 : 44 }
     static let tabWidth: CGFloat = 58
     static let controls: CGFloat = tabWidth*6 + 56
-    static func width(_ model: GuestList,_ library:WidgetLibrary) -> CGFloat { model.browsingApps ? max(controls,model.rowWidth) : library.width }
+    static func width(_ model: GuestList,_ library:WidgetLibrary) -> CGFloat { model.browsingApps ? max(controls,model.rowWidth) : library.layout(available:model.available).width }
     private var tabsLeft: CGFloat { (Self.width(model,library)-Self.controls)/2+7 }
 
     var body: some View {
@@ -36,15 +37,23 @@ struct Shelf: View {
                 controlsView
                 appsView
             } else {
+                let layout = library.layout(available:model.available)
                 HStack(spacing:0) {
-                    ForEach(library.pinned) { item in
+                    if layout.arrow > 0 { pageButton(layout,-1) }
+                    ForEach(layout.visible) { item in
                         badge(item)
+                        if library.hasMenu(item) { chevron(item) }
                         Rectangle().fill(.white.opacity(0.14)).frame(width:1,height:17)
                             .frame(width:WidgetLibrary.divider)
+                    }
+                    if layout.arrow > 0 {
+                        Spacer(minLength:0)
+                        pageButton(layout,1)
                     }
                     badge(.organize)
                 }
                 .padding(WidgetLibrary.padding)
+                .frame(width:layout.width)
                 .modifier(Rail())
             }
         }
@@ -57,9 +66,25 @@ struct Shelf: View {
         .onChange(of:model.query) { reset() }
     }
 
+    private func pageButton(_ layout:WidgetLibrary.Layout,_ step:Int) -> some View {
+        let target = layout.index + step
+        return Button {
+            guard layout.pages.indices.contains(target), let first = layout.pages[target].first else { return }
+            if let showing = library.showing { widget(showing) }
+            library.highlighted = ShelfStop(widget:first)
+        } label: {
+            Image(systemName:step < 0 ? "chevron.left" : "chevron.right")
+                .frame(width:layout.arrow,height:34).contentShape(Rectangle())
+        }.disabled(!layout.pages.indices.contains(target))
+            .accessibilityLabel(step < 0 ? "Previous widgets" : "Next widgets")
+    }
+
     private func badge(_ item:Widget) -> some View {
-        let selected = library.showing == item
-        return Button { library.highlighted = nil; widget(item) } label: {
+        let stop = ShelfStop(widget:item)
+        let split = library.hasMenu(item)
+        let selected = !split && library.showing == item
+        let name = item == .fans ? "Toggle Automatic / Full blast" : split && item != .app(library.focus.id) ? "Copy latest note" : library.title(item)
+        return Button { activate(stop) } label: {
             ZStack {
                 switch item {
                 case .custom(let id):
@@ -72,22 +97,45 @@ struct Shelf: View {
                         .foregroundStyle(selected || library.pinned.isEmpty ? Color.lime : Color.cream)
                 case .app(let id):
                     library.lookup(id)?.badge()
-                case .fans, .sound:
-                    Gauge(meters:meters,kind:item)
+                case .fans:
+                    FanToggleBadge(controls:meters.controls)
+                case .sound:
+                    Gauge(meters:meters)
                 }
             }
-            .frame(width:item.width,height:34)
-            .background(selected ? Color.lime.opacity(0.12) : .white.opacity(widgetHover == item ? 0.09 : 0),
+            .frame(width:item.width - (split ? 24 : 0),height:34)
+            .background(selected ? Color.lime.opacity(0.12) : .white.opacity(widgetHover == stop ? 0.09 : 0),
                         in:RoundedRectangle(cornerRadius:13,style:.continuous))
-            .keyboardHighlight(library.showing == nil && library.highlighted == item,radius:13)
+            .keyboardHighlight(library.showing == nil && library.highlighted == stop,radius:13)
             .contentShape(Rectangle())
         }
         .onHover { over in
-            if over { widgetHover = item }
-            else if widgetHover == item { widgetHover = nil }
+            if over { widgetHover = stop }
+            else if widgetHover == stop { widgetHover = nil }
         }
-        .help(library.title(item) + (library.pinned.firstIndex(of:item).map { "  ·  \($0+1)" } ?? ""))
-        .accessibilityLabel(library.title(item))
+        .help(split ? name + "  ·  Return" : name + (library.pinned.prefix(9).firstIndex(of:item).map { "  ·  \($0+1)" } ?? ""))
+        .accessibilityLabel(name)
+    }
+
+    private func chevron(_ item:Widget) -> some View {
+        let stop = ShelfStop(widget:item,menu:true)
+        let selected = library.showing == item
+        let name = item == .app(library.focus.id) ? "Focus settings" : "Recent notes"
+        return Button { activate(stop) } label: {
+            Image(systemName:"chevron.down")
+                .font(.system(size:10,weight:.bold))
+                .foregroundStyle(selected ? Color.lime : Color.dim)
+                .frame(width:24,height:34)
+                .background(selected ? Color.lime.opacity(0.12) : .white.opacity(widgetHover == stop ? 0.09 : 0),in:Capsule())
+                .keyboardHighlight(library.showing == nil && library.highlighted == stop,radius:9)
+                .contentShape(Rectangle())
+        }
+        .onHover { over in
+            if over { widgetHover = stop }
+            else if widgetHover == stop { widgetHover = nil }
+        }
+        .accessibilityLabel(name)
+        .help(name + "  ·  ↓")
     }
 
     private var appsView: some View {

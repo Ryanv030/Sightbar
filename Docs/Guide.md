@@ -6,7 +6,11 @@
 
 Fans and sound are available immediately. In **Integrations**, select the optional sources you want and save. To change your choices later, right-click the sunglasses or open **Sliders → Integrations**. Turning off a source unpins its widget and blocks new reads. Custom designs remain installed and show **Off** for disabled readings. Opening a locked widget brings up the same choices.
 
-Click the lime sunglasses below the menu bar or press **Option–Space**. Each opening starts on one compact row. Press **Tab** or **Shift–Tab** to cycle through the widgets and sliders, then **Return** to open the highlighted item. Left and right arrows also work on the bar. Press **1–4** to open a pinned widget directly. **Escape** returns to the bar, and another Escape dismisses it. The widget picker also supports Tab, Shift–Tab and Return for opening widgets, including unpinned ones. Control–Option–B is the backup shortcut. **Control–Option–G** jumps straight to the Grok Bot composer even if it’s unpinned. Change the quick key under **Sliders → Settings → Sunglasses shortcut**. If the preferred key is busy, Sightbar tries Control–Space and then Control–grave. It leaves other apps’ shortcuts alone.
+Click the lime sunglasses below the menu bar or press **Option–Space**. Each opening starts on one compact row. Press **Tab** or **Shift–Tab** to cycle through the widgets and sliders, then **Return** to open the highlighted item. Left and right arrows also work on the bar. Press **1–4** to open a pinned widget directly. **Escape** returns to the bar, and another Escape dismisses it.
+
+Inside a widget, **Tab** and **Shift–Tab** move the lime outline through available controls. **Return** or **Space** presses the highlighted button. Use the arrow keys on sliders. Text fields keep their usual editing keys. In Grok, **Shift–Tab** from the message field moves back through the bots. Press **Return** to choose one and resume typing. With a saved Focus list, **Shift–Tab** from a newly opened Focus panel jumps straight to **Focus** or **Refocus**. The widget picker also includes pin and reorder controls.
+
+Control–Option–B is the backup shortcut. **Control–Option–G** jumps straight to the Grok Bot composer even if it’s unpinned. Change the quick key under **Sliders → Settings → Sunglasses shortcut**. If the preferred key is busy, Sightbar tries Control–Space and then Control–grave. It leaves other apps’ shortcuts alone.
 
 - Open **Sliders** to reorder widgets with the arrows and pin up to four. Click any widget name in that list to open it. If you unpin everything, the **+** button opens the same editor. Changes are saved locally.
 - Click the fan widget or the number beside the glasses to see both fan speeds and up to a minute of history. Click a fan to pin its RPM beside the glasses. You can hide the number in Settings. Sightbar reads RPM directly and delegates preset changes to Macs Fan Control. The undocumented AppleSMC interface varies by hardware and OS release. See [SMC protocol notes](https://github.com/raminsharifi/MacFanControl). Unavailable readings display a dash.
@@ -23,7 +27,7 @@ The counters cover local main chats. A conversation and its helpers count once. 
 - Amber **! Needs you** lists pending questions and approvals first, then failures. Handle requests inside T3 Code.
 - Violet **✓ Done** shows completed main chats until they are settled or work resumes. Cancelled and interrupted runs do not count as completions.
 
-Type part of a title, project or model to narrow the list. Use **Tab** or **↓** to move forward and **Shift–Tab** or **↑** to go back. **Return** opens the highlighted chat or the first match if you haven’t moved yet. The selection follows the same chat through live updates. If that chat disappears, press Tab to choose again. Click a count or press **Command–1**, **Command–2** or **Command–3** to filter by Working, Needs you or Done. Repeat to clear the filter.
+Type part of a title, project or model to narrow the list. Use **Tab** or **↓** to move forward and **Shift–Tab** or **↑** to go back. **Return** opens the highlighted chat or the first match if you haven’t moved yet. Tab continues to the other panel controls after the last chat. The arrow keys wrap within the results. The selection follows the same chat through live updates. If that chat disappears, press Tab to choose again. Click a count or press **Command–1**, **Command–2** or **Command–3** to filter by Working, Needs you or Done. Repeat to clear the filter.
 
 A numbered chevron beside a chat reveals its subagents. Click it or select the chat and press **Command–D**. Expanded helpers are available to Tab and Return without changing the counters. **Command–N** opens a blank composer in T3 Code. Sightbar sends no prompts.
 
@@ -31,20 +35,29 @@ This integration reads local T3 Code desktop metadata from `~/.t3/userdata/envir
 
 ## Quick controls
 
-**Control–Option–F** toggles Focus. Choose the apps you want to keep visible under **Sliders → Focus** before you begin. The list starts empty. Focus hides other regular apps that were visible and tracks their process identities for Restore. It leaves already-hidden apps, menu extras and new launches alone. Focus works at app granularity across Spaces. It never quits apps or launches missing favorites. If none of your chosen apps are visible, open one first. Sightbar also asks the hidden apps to reappear when quitting normally.
+**Control–Option–F** clears clutter. First choose which apps stay visible in **Sliders → Focus**. Run **Focus** once, then use **Refocus** or the same shortcut whenever more apps appear. You can edit the list between passes. Each pass hides other visible regular apps across Spaces, leaving menu extras and already-hidden apps alone. At least one chosen app must be visible. Apps stay hidden when you quit Sightbar. Open an app normally whenever you want it back.
 
 **Control–Option–A** opens **Bluetooth**. Known AirPods appear first. Click Connect or Disconnect for a single device. Disconnected battery readings are last-known values. The optional power control uses an undocumented macOS interface and asks for confirmation before switching everything off. macOS may request Bluetooth access. Some devices and profiles require Bluetooth Settings. For either shortcut, Sightbar tries the same key with Shift added if registration fails. Check the right-click menu for the registered keys.
 
-**Automatic** and **Full blast** on the fan panel select [Macs Fan Control presets](https://crystalidea.com/macs-fan-control/fan-presets) for all fans. Keep the Macs Fan Control status icon enabled and allow Sightbar in Accessibility. If needed, Sightbar starts Macs Fan Control in the background. It targets the English menu with both preset names. If macOS or the app does not expose these controls, Sightbar stops. A submitted action does not guarantee a hardware change. Check the live RPM. Switching presets can discard unsaved custom fan settings.
+**Automatic** and **Full blast** select [Macs Fan Control presets](https://crystalidea.com/macs-fan-control/fan-presets) for all fans. Enable its menu bar icon and allow Sightbar in Accessibility. Sightbar can start Macs Fan Control minimized. The menu can briefly appear while Sightbar locates the two English preset names and checks which is marked. If the switch is unconfirmed, check the active preset in Macs Fan Control. Sightbar never retries the preset press automatically. Switching presets can discard unsaved custom fan settings.
 
 ## Widget Studio
 
 Choose **Sliders → Create widget**, or right-click the sunglasses and choose **Widget Studio**.
 
+Studio can combine the sources listed under **Readings** and **Buttons**. Connecting a model does not grant access to other apps. Choose **New** to clear a draft and start blank.
+
 1. Pick a starter, adjust the menus, or describe a new widget. Try “Show my AirPods battery and volume, warn me below 20%, and add mute and Bluetooth buttons.”
 2. Optionally generate a design with a model. Ask for changes with **Revise**. **Swap versions** compares the last two designs. The preview shows live readings with actions disabled.
 3. Save to the library or choose **Add to bar**. When all four slots are full you choose which widget moves back to the library. Open the saved widget to edit, export or remove it.
 4. Share only the exported JSON. It contains the title, color, reading names, action names and warning threshold. Import opens an editable preview. See [the format and extension guide](../WIDGETS.md).
+
+### Whisper Notes
+
+1. In Apple Shortcuts, create **Sightbar Whisper Notes** with a single [Whisper Notes](https://whispernotes.app/) action, **Get Last Transcription**. Leave the text as the output. Check the shortcut before enabling the integration because Sightbar runs it by name.
+2. In Studio, choose the **Whisper Notes** starter or ask for a widget that previews and copies your latest transcription. Studio uses sample text. Save the widget and open it.
+3. Click **Enable…**, select **Whisper Notes** in Integrations and save. The widget reopens and requests the last transcript. The badge only says **Notes**.
+4. **Copy note** copies the full transcription that matches the displayed excerpt. Use the refresh arrow or reopen the widget for a newer transcription. Closing the widget discards the text from Sightbar. The shortcut returns one transcription and supports text up to 2 MiB in this widget.
 
 ### Models and privacy
 

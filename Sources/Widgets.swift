@@ -24,7 +24,7 @@ enum Widget: Hashable, Identifiable {
 }
 
 @MainActor final class Instruments: ObservableObject {
-    static let fanApp = "com.crystalidea.macsfancontrol"
+    nonisolated static let fanApp = "com.crystalidea.macsfancontrol"
     let controls = FanControls()
     @Published private(set) var history: [[Int?]] = []
     @Published private(set) var sound = Sound.read()
@@ -43,13 +43,14 @@ enum Widget: Hashable, Identifiable {
     var reading: String { current.indices.contains(index) ? current[index].map(String.init) ?? "—" : "—" }
     var percent: String { sound.level.map { "\(Int(($0*100).rounded()))%" } ?? "—" }
 
-    func start(visible: @escaping () -> Bool) {
+    func start(network:NetworkMeter,visible: @escaping () -> Bool) {
         sample()
         var tick = 0
         let timer = Timer(timeInterval:1,repeats:true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 tick += 1
+                if network.started != nil { network.tick(visible:visible()) }
                 if visible() { self.sound = .read() }
                 if tick.isMultiple(of:3) && (self.showRPM || visible()) { self.sample() }
             }
@@ -149,10 +150,11 @@ struct WidgetPanel: View {
                     .font(.system(size:15,weight:.bold,design:.rounded))
                 Spacer()
                 Button(action:close) { Image(systemName:"xmark.circle.fill").foregroundStyle(Color.dim).font(.system(size:16)) }
+                    .buttonStyle(.plain).accessibilityLabel("Close")
             }
             if widget == .fans { fanDetails } else { audioDetails }
         }
-        .buttonStyle(.plain).foregroundStyle(Color.cream).font(.system(size:12,weight:.medium))
+        .panelNavigation().foregroundStyle(Color.cream).font(.system(size:12,weight:.medium))
         .padding(17).frame(width:324).modifier(Rail()).preferredColorScheme(.dark)
     }
 
@@ -201,6 +203,9 @@ struct WidgetPanel: View {
             Text(meters.percent).monospacedDigit().foregroundStyle(Color.violet)
         }
         Slider(value:Binding(get:{ meters.sound.level ?? 0 },set:{ meters.adjust($0) }),in:0...1)
+            .panelSlider { delta in
+                if let volume = meters.sound.level { meters.adjust(min(1,max(0,volume + Float(delta)*0.05))) }
+            }
             .tint(Color.violet).disabled(!meters.sound.canAdjust)
         if meters.soundError || !meters.sound.canAdjust {
             Text("Volume unavailable for this output.").foregroundStyle(Color.dim)

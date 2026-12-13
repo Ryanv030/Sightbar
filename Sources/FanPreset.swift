@@ -1,67 +1,199 @@
 import SwiftUI
 
-// Only invoke the two named controls belonging to Macs Fan Control. Never
-// write SMC keys, change its preferences or simulate a click by position.
 enum FanPreset: String, CaseIterable, Sendable {
     case automatic = "Automatic"
     case full = "Full blast"
 
-    static func index(for desired:FanPreset,in labels:[String]) -> Int? {
-        let names = labels.map { $0.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() }
-        guard allCases.allSatisfy({ choice in names.filter { $0 == choice.rawValue.lowercased() }.count == 1 }) else { return nil }
-        return names.firstIndex(of:desired.rawValue.lowercased())
+    static func normalized(_ label:String) -> String {
+        label.split(whereSeparator:\.isWhitespace).joined(separator:" ").lowercased()
     }
-    enum Result { case selected, already, missing, permission, uncertain }
+    static func index(for desired:FanPreset,in labels:[String]) -> Int? {
+        let names = labels.map(normalized)
+        guard allCases.allSatisfy({ choice in names.filter { $0 == normalized(choice.rawValue) }.count == 1 }) else { return nil }
+        return names.firstIndex(of:normalized(desired.rawValue))
+    }
 
-    func apply(pid:pid_t) async -> Result {
-        guard AXIsProcessTrusted() else { return .permission }
-        func read(_ node:AXUIElement,_ field:String) -> CFTypeRef? {
-            var raw:CFTypeRef?
-            guard AXUIElementCopyAttributeValue(node,field as CFString,&raw) == .success else { return nil }
-            return raw
+    enum Result:Sendable { case selected, already, noIcon, noMenu, missing, disabled, permission, uncertain }
+
+    // A timeout can mean the action was delivered. Never press twice.
+    static func switchOnce(request:() -> Result,checkMark:() -> Bool) -> Result {
+        let result = request()
+        guard result == .selected else { return result }
+        return checkMark() ? .selected : .uncertain
+    }
+}
+
+// Qt can present a temporary NSMenu detached from the status item's AX tree.
+// Observe that menu before pressing the icon. Only act on named menu items
+// owned by this process, never click screen coordinates or write SMC keys.
+private final class FanMenu {
+    private let pid:pid_t
+    private let app:AXUIElement
+    private var opened:AXUIElement?
+    private var closed = false
+
+    init(pid:pid_t) {
+        self.pid = pid
+        app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.35)
+    }
+
+    private func read(_ node:AXUIElement,_ field:String) -> CFTypeRef? {
+        var raw:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node,field as CFString,&raw) == .success else { return nil }
+        return raw
+    }
+    private func element(_ node:AXUIElement,_ field:String) -> AXUIElement? {
+        guard let raw = read(node,field), CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+        return (raw as! AXUIElement)
+    }
+    private func children(_ node:AXUIElement) -> [AXUIElement] {
+        read(node,kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+    private func role(_ node:AXUIElement) -> String { read(node,kAXRoleAttribute) as? String ?? "" }
+    private func name(_ node:AXUIElement) -> String {
+        for key in [kAXTitleAttribute,kAXDescriptionAttribute,kAXValueAttribute] {
+            if let label = read(node,key) as? String, !FanPreset.normalized(label).isEmpty { return label }
         }
-        func children(_ node:AXUIElement) -> [AXUIElement] { read(node,kAXChildrenAttribute) as? [AXUIElement] ?? [] }
-        func role(_ node:AXUIElement) -> String { read(node,kAXRoleAttribute) as? String ?? "" }
-        func name(_ node:AXUIElement) -> String { (read(node,kAXTitleAttribute) ?? read(node,kAXDescriptionAttribute)) as? String ?? "" }
-        func menu(_ node:AXUIElement) -> AXUIElement? { children(node).first { role($0) == kAXMenuRole } }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app,0.4)
-        guard let bar = read(app,"AXExtrasMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return .missing }
-        let buttons = children(bar as! AXUIElement).flatMap { role($0) == kAXGroupRole ? children($0) : [$0] }
-            .filter { role($0) == kAXMenuBarItemRole }
-        guard buttons.count == 1, let button = buttons.first else { return .missing }
+        return ""
+    }
+    private func owns(_ node:AXUIElement) -> Bool {
+        var owner:pid_t = 0
+        return AXUIElementGetPid(node,&owner) == .success && owner == pid
+    }
+    private func menu(_ node:AXUIElement) -> AXUIElement? {
+        children(node).first { role($0) == kAXMenuRole }
+    }
+    private func enclosingMenu(_ node:AXUIElement?) -> AXUIElement? {
+        var next = node
+        for _ in 0..<5 {
+            guard let item = next, owns(item) else { break }
+            if role(item) == kAXMenuRole { return item }
+            next = element(item,kAXParentAttribute)
+        }
+        return nil
+    }
+
+    // Hit testing only discovers a detached menu when notifications are
+    // unavailable. Never dispatch events to the point or to another process.
+    private func menuBelow(_ button:AXUIElement) -> AXUIElement? {
+        guard let origin = read(button,kAXPositionAttribute), CFGetTypeID(origin) == AXValueGetTypeID(),
+              let size = read(button,kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero, extent = CGSize.zero
+        guard AXValueGetValue(origin as! AXValue,.cgPoint,&point),
+              AXValueGetValue(size as! AXValue,.cgSize,&extent) else { return nil }
+        var hit:AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app,Float(point.x+extent.width/2),Float(point.y+extent.height+12),&hit) == .success else { return nil }
+        return enclosingMenu(hit)
+    }
+
+    private func observe() -> AXObserver? {
+        var observer:AXObserver?
+        let result = AXObserverCreate(pid,{ _,node,event,context in
+            guard let context else { return }
+            let current = Unmanaged<FanMenu>.fromOpaque(context).takeUnretainedValue()
+            if event as String == kAXMenuOpenedNotification {
+                current.opened = node
+                current.closed = false
+            } else { current.closed = true }
+        },&observer)
+        guard result == .success, let observer else { return nil }
+        for key in [kAXMenuOpenedNotification,kAXMenuClosedNotification] {
+            AXObserverAddNotification(observer,app,key as CFString,Unmanaged.passUnretained(self).toOpaque())
+        }
+        CFRunLoopAddSource(CFRunLoopGetCurrent(),AXObserverGetRunLoopSource(observer),.defaultMode)
+        return observer
+    }
+
+    private func statusButton() -> AXUIElement? {
+        guard let bar = element(app,"AXExtrasMenuBar") else { return nil }
+        let buttons = children(bar).flatMap { role($0) == kAXGroupRole ? children($0) : [$0] }
+            .filter { role($0) == kAXMenuBarItemRole && owns($0) }
+        return buttons.count == 1 ? buttons.first : nil
+    }
+
+    private func marked(_ item:AXUIElement) -> Bool {
+        guard let mark = read(item,kAXMenuItemMarkCharAttribute) as? String else { return false }
+        return !mark.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+
+    func apply(_ preset:FanPreset,launching:Bool) -> FanPreset.Result {
+        guard AXIsProcessTrusted() else { return .permission }
+        let timeout = ProcessInfo.processInfo.systemUptime + (launching ? 5.0 : 0.5)
+        var candidate = statusButton()
+        while candidate == nil && ProcessInfo.processInfo.systemUptime < timeout {
+            Thread.sleep(forTimeInterval:0.1)
+            candidate = statusButton()
+        }
+        guard let button = candidate else { return .noIcon }
+        let observer = observe()
+        defer {
+            if let observer {
+                CFRunLoopRemoveSource(CFRunLoopGetCurrent(),AXObserverGetRunLoopSource(observer),.defaultMode)
+            }
+        }
+        return FanPreset.switchOnce {
+            inspect(button,preset:preset,select:true)
+        } checkMark: {
+            for _ in 0..<8 {
+                waitForMenuEvent()
+                if closed { break }
+            }
+            if !closed, menu(button) != nil || menuBelow(button) != nil { return false }
+            return inspect(button,preset:preset,select:false) == .already
+        }
+    }
+
+    private func waitForMenuEvent() {
+        if CFRunLoopRunInMode(.defaultMode,0.05,false) == .finished {
+            Thread.sleep(forTimeInterval:0.05)
+        }
+    }
+
+    private func inspect(_ button:AXUIElement,preset:FanPreset,select:Bool) -> FanPreset.Result {
+        opened = nil
+        closed = false
+        AXUIElementSetMessagingTimeout(button,0.35)
+        guard owns(button), NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == Instruments.fanApp else {
+            return .noIcon
+        }
         let pressed = AXUIElementPerformAction(button,kAXPressAction as CFString)
-        guard pressed == .success || pressed == .cannotComplete else { return .missing }
-        var top:AXUIElement?
+        guard pressed == .success || pressed == .cannotComplete else { return .noMenu }
+        var root:AXUIElement?
         var expanded = false
         var submitted = false
         defer {
-            if !submitted, let top { _ = AXUIElementPerformAction(top,kAXCancelAction as CFString) }
+            if !submitted, let root, !closed { AXUIElementPerformAction(root,kAXCancelAction as CFString) }
         }
-        for _ in 0..<20 {
-            try? await Task.sleep(for:.milliseconds(70))
-            guard let root = menu(button) ?? menu(app) else { continue }
-            top = root
-            let sections = children(root).filter { name($0).localizedCaseInsensitiveContains("preset") }
-            for level in [root] + sections.compactMap(menu) {
+        let until = ProcessInfo.processInfo.systemUptime + 1.6
+        repeat {
+            waitForMenuEvent()
+            if closed { break }
+            guard let top = enclosingMenu(opened) ?? menu(button) ?? menu(app)
+                ?? enclosingMenu(element(app,kAXFocusedUIElementAttribute)) ?? menuBelow(button),
+                owns(top) else { continue }
+            if root == nil { root = top }
+            let sections = children(top).filter { name($0).localizedCaseInsensitiveContains("preset") }
+            for level in [top] + sections.compactMap(menu) {
                 let rows = children(level).filter { role($0) == kAXMenuItemRole }
-                guard let i = Self.index(for:self,in:rows.map(name)) else { continue }
-                let item = rows[i]
-                if let mark = read(item,kAXMenuItemMarkCharAttribute) as? String, !mark.isEmpty { return .already }
-                guard read(item,kAXEnabledAttribute) as? Bool == true,
-                      name(item).caseInsensitiveCompare(rawValue) == .orderedSame,
-                      NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == "com.crystalidea.macsfancontrol"
-                else { return .missing }
+                guard let index = FanPreset.index(for:preset,in:rows.map(name)) else { continue }
+                let item = rows[index]
+                if marked(item) { return .already }
+                guard select else { return .uncertain }
+                guard owns(item), read(item,kAXEnabledAttribute) as? Bool == true,
+                      FanPreset.normalized(name(item)) == FanPreset.normalized(preset.rawValue),
+                      NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == Instruments.fanApp
+                else { return .disabled }
                 let result = AXUIElementPerformAction(item,kAXPressAction as CFString)
                 submitted = result == .success
                 return submitted ? .selected : .uncertain
             }
             if !expanded, let section = sections.first(where:{ menu($0) != nil }) {
                 expanded = true
-                _ = AXUIElementPerformAction(section,kAXShowMenuAction as CFString)
+                AXUIElementPerformAction(section,kAXShowMenuAction as CFString)
             }
-        }
-        return .missing
+        } while ProcessInfo.processInfo.systemUptime < until
+        return root == nil ? .noMenu : .missing
     }
 }
 
@@ -79,20 +211,27 @@ enum FanPreset: String, CaseIterable, Sendable {
             defer { busy = false }
             let appID = Instruments.fanApp
             var running = NSRunningApplication.runningApplications(withBundleIdentifier:appID).first
-            if running == nil, let url = WidgetLink.application(appID) {
+            let launching = running == nil
+            if launching, let url = WidgetLink.application(appID) {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = false
-                config.hides = true
+                config.arguments = ["/minimized"]
                 running = try? await NSWorkspace.shared.openApplication(at:url,configuration:config)
-                try? await Task.sleep(for:.seconds(1))
             }
             guard let app = running, app.bundleIdentifier == appID else { note = "Install Macs Fan Control to use presets."; return }
             let pid = app.processIdentifier
-            let outcome = await Task.detached(priority:.userInitiated) { await preset.apply(pid:pid) }.value
+            let outcome = await Task.detached(priority:.userInitiated) { FanMenu(pid:pid).apply(preset,launching:launching) }.value
+            if CommandLine.arguments.contains("--diagnostics") {
+                print("Fan preset",preset.rawValue,outcome)
+                fflush(stdout)
+            }
             switch outcome {
             case .already: note = "\(preset.rawValue) is already selected."
-            case .selected: note = "Requested \(preset.rawValue). Check live RPM above."
+            case .selected: note = "\(preset.rawValue) selected in Macs Fan Control."
             case .permission: trusted = false; note = nil
+            case .noIcon: note = "Enable the Macs Fan Control menu bar icon in its preferences."
+            case .noMenu: note = "The fan menu didn’t open. Check the icon and Accessibility access."
+            case .disabled: note = "Macs Fan Control disabled that preset. Check the app."
             case .missing: note = "Can’t find both presets. Check the Macs Fan Control menu bar icon and language."
             case .uncertain: note = "Couldn’t confirm the switch. Check Macs Fan Control."
             }
@@ -115,7 +254,7 @@ struct FanButtons: View {
                 }
             }
             if controls.trusted {
-                Text(controls.note ?? "Applies to both fans. Switching discards unsaved custom settings.")
+                Text(controls.note ?? "Applies to all fans. Switching discards unsaved custom settings.")
                     .foregroundStyle(Color.dim).font(.caption).frame(height:30,alignment:.topLeading)
             } else {
                 HStack {
@@ -127,5 +266,9 @@ struct FanButtons: View {
                 }.font(.caption).frame(height:30)
             }
         }.onAppear { controls.trusted = AXIsProcessTrusted() }
+        .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { _ in
+            let current = AXIsProcessTrusted()
+            if current != controls.trusted { controls.trusted = current }
+        }
     }
 }

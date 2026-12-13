@@ -19,11 +19,13 @@ import SwiftUI
     let bluetooth:BluetoothWidget
     let tokens:TokenWidget
     let tower:TowerWidget
-    @Published private(set) var saved:[SavedWidget]
+    let notes = WhisperNotes()
+    let network:NetworkMeter
+    @Published private(set) var saved:[SavedWidget] { didSet { syncNetwork() } }
     private let builtins:[Widget]
     var all:[Widget] { builtins + saved.map { .custom($0.id) } }
     private let defaults: UserDefaults
-    @Published private(set) var pinned: [Widget]
+    @Published private(set) var pinned: [Widget] { didSet { syncNetwork() } }
     @Published private(set) var enabled:Set<Integration>
     var reviewedIntegrations:Bool { defaults.object(forKey:"integrations") != nil }
     var lockedIntegrations:Set<Integration> {
@@ -32,13 +34,16 @@ import SwiftUI
             return Integration(rawValue:widget.id)
         })
     }
-    @Published var showing: Widget?
+    @Published var showing: Widget? {
+        didSet { if showing != oldValue { notes.clear(); syncNetwork() } }
+    }
     @Published var highlighted: Widget?
 
     init(defaults: UserDefaults = .standard, entries: [any AppWidget]? = nil) {
         let focus = FocusWidget(defaults:defaults)
         let bluetooth = BluetoothWidget()
         let tokens = TokenWidget()
+        network = NetworkMeter(defaults:defaults)
         self.focus = focus
         self.bluetooth = bluetooth
         self.tokens = tokens
@@ -49,6 +54,7 @@ import SwiftUI
         self.defaults = defaults
         let allowed = Set((defaults.stringArray(forKey:"integrations") ?? []).compactMap(Integration.init(rawValue:)))
         self.enabled = allowed
+        notes.setAccess(allowed.contains(.whisper))
         for case let widget as any IntegratedWidget in entries {
             widget.setAccess(Integration(rawValue:widget.id).map(allowed.contains) == true)
         }
@@ -66,6 +72,11 @@ import SwiftUI
             if let source = Integration(rawValue:id), !allowed.contains(source) { return nil }
             return seen.insert(id).inserted ? catalog.first { $0.id == id } : nil
         }.prefix(Self.limit))
+        syncNetwork()
+    }
+
+    private func syncNetwork() {
+        network.setActive(customReadings.contains(where: { $0.isNetwork }))
     }
 
     func requiresAccess(_ item:Widget) -> Integration? {
@@ -77,6 +88,7 @@ import SwiftUI
         let allowed = requested.union(lockedIntegrations)
         defaults.set(allowed.map(\.rawValue).sorted(),forKey:"integrations")
         enabled = allowed
+        notes.setAccess(allowed.contains(.whisper))
         for case let widget as any IntegratedWidget in entries {
             widget.setAccess(Integration(rawValue:widget.id).map(allowed.contains) == true)
         }
@@ -188,22 +200,6 @@ struct WidgetOrganizer: View {
     let apps: () -> Void
     let settings: () -> Void
     let close: () -> Void
-    private enum Target:Equatable { case widget(Widget), apps, settings }
-    @State private var highlighted:Target?
-
-    private func navigate(_ key:BrowseKey) -> Bool {
-        let items = (library.pinned + library.unpinned).map(Target.widget) + [.widget(.studio),.widget(.integrations),.apps,.settings]
-        guard let next = key.target(in:items,from:highlighted) else { return true }
-        if key == .open {
-            switch next {
-            case .widget(let widget): open(widget)
-            case .apps: apps()
-            case .settings: settings()
-            }
-        } else { highlighted = next }
-        return true
-    }
-
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             WidgetTitle(title:"Widgets",symbol:"square.grid.2x2.fill",close:close)
@@ -216,67 +212,61 @@ struct WidgetOrganizer: View {
                 }.fontWeight(.bold).foregroundStyle(Color.ink).padding(.horizontal,13).frame(height:34)
                     .background(Color.lime,in:Capsule()).contentShape(Capsule())
             }
-            .keyboardHighlight(highlighted == .widget(.studio),radius:17)
             HStack {
                 Text(library.pinned.count == WidgetLibrary.limit && !library.unpinned.isEmpty
                      ? "Unpin one to make room." : "Click a name or press 1–4 on the bar.")
                 Spacer()
                 Text("\(library.pinned.count) / \(WidgetLibrary.limit)").monospacedDigit().foregroundStyle(Color.lime)
             }.font(.caption).foregroundStyle(Color.dim)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing:4) {
-                        ForEach(library.pinned + library.unpinned) { item in
-                            let pinned = library.pinned.contains(item)
-                            let title = library.title(item)
-                            let locked = library.requiresAccess(item) != nil
-                            HStack(spacing:4) {
-                                Button { open(item) } label: {
-                                    HStack(spacing:9) {
-                                        if case .app(let id) = item, let url = WidgetLink.application(id) {
-                                            Image(nsImage:NSWorkspace.shared.icon(forFile:url.path)).resizable().frame(width:22,height:22)
-                                        } else {
-                                            Image(systemName:library.icon(item))
-                                                .foregroundStyle(item == .fans ? Color.lime : Color.violet).frame(width:22)
-                                        }
-                                        Text(title).lineLimit(1)
-                                        Spacer()
-                                    }.frame(height:36).contentShape(Rectangle())
-                                }.help("Open " + title).keyboardHighlight(highlighted == .widget(item))
-                                if pinned {
-                                    move(item,-1).disabled(library.pinned.first == item)
-                                    move(item,1).disabled(library.pinned.last == item)
-                                }
-                                let pinLabel = (locked ? "Enable " : pinned ? "Unpin " : "Pin ") + title
-                                Button {
-                                    if locked { open(item) } else { library.toggle(item) }
-                                } label: {
-                                    Image(systemName:locked ? "lock" : pinned ? "pin.fill" : "pin")
-                                        .foregroundStyle(pinned ? Color.lime : Color.dim)
-                                        .frame(width:27,height:30).contentShape(Rectangle())
-                                }.help(pinLabel).accessibilityLabel(pinLabel)
-                                    .disabled(!locked && !pinned && library.pinned.count == WidgetLibrary.limit)
-                            }.padding(.horizontal,8)
-                                .background(.white.opacity(pinned ? 0.065 : 0.025),in:RoundedRectangle(cornerRadius:10))
-                        }
+            ScrollView {
+                VStack(spacing:4) {
+                    ForEach(library.pinned + library.unpinned) { item in
+                        let pinned = library.pinned.contains(item)
+                        let title = library.title(item)
+                        let locked = library.requiresAccess(item) != nil
+                        HStack(spacing:4) {
+                            Button { open(item) } label: {
+                                HStack(spacing:9) {
+                                    if case .app(let id) = item, let url = WidgetLink.application(id) {
+                                        Image(nsImage:NSWorkspace.shared.icon(forFile:url.path)).resizable().frame(width:22,height:22)
+                                    } else {
+                                        Image(systemName:library.icon(item))
+                                            .foregroundStyle(item == .fans ? Color.lime : Color.violet).frame(width:22)
+                                    }
+                                    Text(title).lineLimit(1)
+                                    Spacer()
+                                }.frame(height:36).contentShape(Rectangle())
+                            }.help("Open " + title)
+                            if pinned {
+                                move(item,-1).disabled(library.pinned.first == item)
+                                move(item,1).disabled(library.pinned.last == item)
+                            }
+                            let pinLabel = (locked ? "Enable " : pinned ? "Unpin " : "Pin ") + title
+                            Button {
+                                if locked { open(item) } else { library.toggle(item) }
+                            } label: {
+                                Image(systemName:locked ? "lock" : pinned ? "pin.fill" : "pin")
+                                    .foregroundStyle(pinned ? Color.lime : Color.dim)
+                                    .frame(width:27,height:30).contentShape(Rectangle())
+                            }.help(pinLabel).accessibilityLabel(pinLabel)
+                                .disabled(!locked && !pinned && library.pinned.count == WidgetLibrary.limit)
+                        }.padding(.horizontal,8)
+                            .background(.white.opacity(pinned ? 0.065 : 0.025),in:RoundedRectangle(cornerRadius:10))
                     }
-                }.frame(height:CGFloat(min(library.all.count,8))*40-4)
-                .onChange(of:highlighted) {
-                    if case .widget(let item) = highlighted, library.all.contains(item) { proxy.scrollTo(item) }
                 }
-            }
+            }.frame(height:CGFloat(min(library.all.count,8))*40-4)
             Divider()
             HStack {
                 Button { open(.integrations) } label: { Label("Integrations",systemImage:"hand.raised") }
-                    .padding(4).keyboardHighlight(highlighted == .widget(.integrations),radius:6)
+                    .padding(4)
                 Spacer()
                 Button(action:apps) { Label("Running apps",systemImage:"square.grid.3x3") }
-                    .padding(4).keyboardHighlight(highlighted == .apps,radius:6)
+                    .padding(4)
                 Spacer()
                 Button(action:settings) { Image(systemName:"gearshape") }.accessibilityLabel("Settings").help("Settings")
-                    .padding(4).keyboardHighlight(highlighted == .settings,radius:6)
+                    .padding(4)
             }.foregroundStyle(Color.violet)
-        }.widgetCard().onBrowseKey(navigate)
+        }.widgetCard(vertical:true)
     }
 
     private func move(_ item:Widget,_ step:Int) -> some View {
@@ -297,14 +287,14 @@ struct WidgetTitle: View {
             Label(title,systemImage:symbol).font(.system(size:15,weight:.bold,design:.rounded))
             Spacer()
             Button(action:close) { Image(systemName:"xmark.circle.fill").font(.system(size:16)).foregroundStyle(Color.dim) }
-                .accessibilityLabel("Close")
+                .buttonStyle(.plain).accessibilityLabel("Close")
         }
     }
 }
 
 extension View {
-    func widgetCard() -> some View {
-        self.buttonStyle(.plain).font(.system(size:12,weight:.medium))
+    func widgetCard(vertical:Bool = false) -> some View {
+        self.panelNavigation(vertical:vertical).font(.system(size:12,weight:.medium))
             .foregroundStyle(Color.cream).padding(17).frame(width:354)
             .modifier(Rail()).preferredColorScheme(.dark)
     }

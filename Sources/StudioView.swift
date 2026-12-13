@@ -8,6 +8,7 @@ struct StudioView:View {
     let open:(Widget) -> Void
     @State private var replacing = false
     @FocusState private var focus:Bool
+    @FocusState private var naming:Bool
     private var design:Recipe { model.design }
     private var pinned:Bool { model.editing.map { library.pinned.contains(.custom($0)) } ?? false }
     private var name:Binding<String> {
@@ -29,7 +30,7 @@ struct StudioView:View {
                 Button { model.importDesign(); replacing = false } label: { Label("Import",systemImage:"square.and.arrow.down") }.disabled(model.busy)
                 Button { model.export(design) } label: { Label("Export",systemImage:"square.and.arrow.up") }.disabled(!design.valid || model.busy)
                 Button(action:close) { Image(systemName:"xmark.circle.fill").foregroundStyle(Color.dim).font(.system(size:17)) }
-                    .accessibilityLabel("Close")
+                    .buttonStyle(.plain).accessibilityLabel("Close")
             }.foregroundStyle(Color.violet)
             Divider()
             HStack(alignment:.top,spacing:17) {
@@ -74,7 +75,7 @@ struct StudioView:View {
                     }
                 }.disabled(model.busy || !design.valid)
             }
-        }.buttonStyle(.plain).font(.system(size:12,weight:.medium))
+        }.panelNavigation().font(.system(size:12,weight:.medium))
             .foregroundStyle(Color.cream).padding(18).frame(width:646)
             .modifier(Rail()).preferredColorScheme(.dark)
             .onAppear { focus = true }
@@ -111,7 +112,7 @@ struct StudioView:View {
                         Button("Reload models") { model.load() }
                     } label: {
                         Text(model.models.first(where:{ $0.id == model.model })?.label ?? "Model").lineLimit(1).truncationMode(.middle)
-                    }.menuStyle(.borderlessButton).fixedSize(horizontal:false,vertical:true)
+                    }.panelMenu().menuStyle(.borderlessButton).fixedSize(horizontal:false,vertical:true)
                 }
                 Spacer(minLength:0)
                 if model.provider != .local {
@@ -128,7 +129,7 @@ struct StudioView:View {
                         Divider()
                         Link("Usage and limits",destination:URL(string:"https://chatgpt.com/settings/usage")!)
                     } label: { Text(model.plan.label ?? "Account").lineLimit(1).truncationMode(.middle) }
-                    .menuStyle(.borderlessButton).frame(maxWidth:116)
+                    .panelMenu().menuStyle(.borderlessButton).frame(maxWidth:116)
                 } else {
                     Image(systemName:"lock.shield.fill").help("Loopback only • Ollama cloud disabled")
                 }
@@ -139,7 +140,7 @@ struct StudioView:View {
         VStack(alignment:.leading,spacing:6) {
             VStack(alignment:.leading,spacing:5) {
                 TextField(model.hasDraft ? "What should change?" : "Describe a widget…",text:$model.prompt,axis:.vertical)
-                    .lineLimit(3...3).font(.system(size:14)).textFieldStyle(.plain).focused($focus).disabled(model.busy)
+                    .lineLimit(3...3).font(.system(size:14)).textFieldStyle(.plain).panelField($focus).disabled(model.busy)
                 HStack {
                     if model.busy { ProgressView().controlSize(.small) }
                     if model.prompt.count > 1800 { Text("1,800 characters max").foregroundStyle(.orange) }
@@ -161,7 +162,7 @@ struct StudioView:View {
     private var editor:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                TextField("Widget name",text:name).textFieldStyle(.plain).padding(.horizontal,8).frame(height:27)
+                TextField("Widget name",text:name).panelField($naming).textFieldStyle(.plain).padding(.horizontal,8).frame(height:27)
                     .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:7))
                 ForEach(Recipe.Tint.allCases,id:\.self) { tint in
                     Button { model.design.tint = tint; model.hasDraft = true } label: {
@@ -175,24 +176,30 @@ struct StudioView:View {
                     ForEach(Recipe.Reading.allCases,id:\.self) { reading in
                         let picked = design.readings.contains(reading)
                         Button {
-                            if picked { model.design.readings.removeAll { $0 == reading } }
-                            else { model.design.readings.append(reading) }
+                            if picked {
+                                model.design.readings.removeAll { $0 == reading }
+                                if reading == .whisper { model.design.actions.removeAll { $0 == .copyNote } }
+                            } else { model.design.readings.append(reading) }
                             model.hasDraft = true
                         } label: { Label(reading.label,systemImage:picked ? "checkmark" : reading.symbol) }
                         .disabled(picked ? design.readings.count == 1 : design.readings.count == 4)
                     }
-                } label: { Text("Readings · \(design.readings.count)/4") }
+                } label: { Text("Readings · \(design.readings.count)/4") }.panelMenu()
                 Menu {
                     ForEach(Recipe.Action.allCases,id:\.self) { action in
                         let picked = design.actions.contains(action)
+                        let needsNote = action == .copyNote && !design.readings.contains(.whisper)
                         Button {
                             if picked { model.design.actions.removeAll { $0 == action } }
-                            else { model.design.actions.append(action) }
+                            else {
+                                if needsNote { model.design.readings.append(.whisper) }
+                                model.design.actions.append(action)
+                            }
                             model.hasDraft = true
                         } label: { Label(action.label,systemImage:picked ? "checkmark" : action.symbol) }
-                        .disabled(!picked && design.actions.count == 3)
+                        .disabled(!picked && (design.actions.count == 3 || (needsNote && design.readings.count == 4)))
                     }
-                } label: { Text("Buttons · \(design.actions.count)/3") }
+                } label: { Text("Buttons · \(design.actions.count)/3") }.panelMenu()
             }.menuStyle(.borderlessButton).foregroundStyle(Color.violet)
             HStack {
                 Text("Bar badge").foregroundStyle(Color.dim)
@@ -204,11 +211,15 @@ struct StudioView:View {
                             model.hasDraft = true
                         }
                     }
-                } label: { Text(design.readings.first?.label ?? "Choose") }.menuStyle(.borderlessButton)
+                } label: { Text(design.readings.first?.label ?? "Choose") }.panelMenu().menuStyle(.borderlessButton).disabled(design.readings.isEmpty)
             }
             HStack {
                 Text("Warn below").foregroundStyle(Color.dim)
                 Slider(value:Binding(get:{ Double(design.warnBelow) },set:{ model.design.warnBelow = Int($0); model.hasDraft = true }),in:0...100,step:1).tint(design.tint.color)
+                    .panelSlider { delta in
+                        model.design.warnBelow = min(100,max(0,model.design.warnBelow + delta))
+                        model.hasDraft = true
+                    }
                 Text(design.warnBelow == 0 ? "Off" : "\(design.warnBelow)%").frame(width:36).monospacedDigit()
             }.help("Turns percentage readings red below this value")
         }
@@ -217,15 +228,24 @@ struct StudioView:View {
         VStack(spacing:7) {
             HStack(spacing:6) {
                 Circle().fill(Color.lime).frame(width:6,height:6)
-                Text("LIVE PREVIEW").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
+                Text(design.usesNetwork || design.readings.contains(.whisper) ? "SAMPLE PREVIEW" : "LIVE PREVIEW").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
                 Spacer()
                 Image(systemName:"sunglasses.fill").foregroundStyle(Color.lime)
             }
-            RecipeContent(design,badge:true,meters:meters,library:library).frame(width:118,height:35).modifier(Rail())
-            VStack(alignment:.leading,spacing:8) {
-                Text(design.title).font(.system(size:14,weight:.bold,design:.rounded)).lineLimit(1)
-                RecipeContent(design,meters:meters,library:library)
-            }.padding(9).modifier(Rail())
+            if design.readings.isEmpty {
+                Spacer()
+                Image(systemName:"square.grid.2x2").font(.system(size:30)).foregroundStyle(Color.violet)
+                Text("What should the bar show?").fontWeight(.bold)
+                Text("Describe a widget, pick a starter below, or choose a reading to begin.")
+                    .foregroundStyle(Color.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+                Spacer()
+            } else {
+                RecipeContent(design,badge:true,meters:meters,library:library,preview:true).frame(width:118,height:35).modifier(Rail())
+                VStack(alignment:.leading,spacing:8) {
+                    Text(design.title.isEmpty ? "Untitled widget" : design.title).font(.system(size:14,weight:.bold,design:.rounded)).lineLimit(1)
+                    RecipeContent(design,meters:meters,library:library,preview:true)
+                }.padding(9).modifier(Rail())
+            }
             Spacer(minLength:0)
         }.padding(11).frame(height:315)
             .background(LinearGradient(colors:[design.tint.color.opacity(0.13),.black.opacity(0.25)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:14))
@@ -259,6 +279,9 @@ struct CustomPanel:View {
         VStack(alignment:.leading,spacing:12) {
             WidgetTitle(title:design.title,symbol:design.readings.first?.symbol ?? "sparkles",close:close)
             RecipeContent(design,meters:meters,library:library,open:open)
+            if design.usesNetwork {
+                NetworkSummary(meter:library.network,design:design)
+            }
             if design.readings.contains(.codex) || design.readings.contains(.reset) {
                 Text("Codex window • " + (library.tokens.totals?.limits.filter { $0.provider == "openai" }.min(by:{ $0.end < $1.end })?.label ?? "Unavailable") + " in Token Meter. A dot marks a stale reading.")
                     .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)

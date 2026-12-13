@@ -1,12 +1,16 @@
 import SwiftUI
 
-struct HiddenApp: Codable, Equatable {
-    let id: String
-    let pid: pid_t
-    let launched: Date?
+// Each pass works from the currently visible apps. A previous pass never
+// becomes an instruction to unhide anything.
+struct FocusPlan {
+    let anchor:String
+    let others:Set<String>
 
-    func matches(_ app:NSRunningApplication) -> Bool {
-        app.bundleIdentifier == id && app.processIdentifier == pid && app.launchDate == launched
+    init?(kept:[String], visible:[String]) {
+        let ids = Set(visible)
+        guard let anchor = kept.first(where:ids.contains) else { return nil }
+        self.anchor = anchor
+        others = ids.subtracting(kept)
     }
 }
 
@@ -14,83 +18,80 @@ struct HiddenApp: Codable, Equatable {
     let id = "builtin:focus"
     let title = "Focus"
     @Published var shortcut = "⌃⌥F"
-    @Published private(set) var kept: [String]
-    @Published private(set) var hidden: [HiddenApp]
-    @Published private(set) var message: String?
+    @Published private(set) var kept:[String]
+    @Published private(set) var message:String?
     @Published private(set) var busy = false
-    private let defaults: UserDefaults
-    var active: Bool { !hidden.isEmpty }
-    init(defaults:UserDefaults = .standard) {
+    @Published private(set) var hasFocused = false
+    @Published private(set) var active = false
+    var actionTitle:String { hasFocused ? "Refocus" : "Focus" }
+    private let defaults:UserDefaults
+    private let running:() -> [NSRunningApplication]
+
+    init(defaults:UserDefaults = .standard,
+         running:@escaping () -> [NSRunningApplication] = { NSWorkspace.shared.runningApplications }) {
         self.defaults = defaults
+        self.running = running
         kept = defaults.stringArray(forKey:"focusKeep") ?? []
-        hidden = (try? JSONDecoder().decode([HiddenApp].self,from:defaults.data(forKey:"focusHidden") ?? Data())) ?? []
+        defaults.removeObject(forKey:"focusHidden")
     }
 
-    static func shouldHide(_ id:String,kept:[String],alreadyHidden:Bool,regular:Bool) -> Bool {
-        !alreadyHidden && regular && !kept.isEmpty && !kept.contains(id) && id != Bundle.main.bundleIdentifier
-    }
     func change(_ id:String) {
-        guard !active, !busy else { return }
+        guard !busy else { return }
         message = nil
         if kept.contains(id) { kept.removeAll { $0 == id } } else { kept.append(id) }
         defaults.set(kept,forKey:"focusKeep")
+        refresh()
     }
-    private func save(_ apps:[HiddenApp]) {
-        hidden = apps
-        defaults.set(try? JSONEncoder().encode(apps),forKey:"focusHidden")
+
+    private var visible:[NSRunningApplication] {
+        running().filter {
+            $0.processIdentifier != getpid() && $0.activationPolicy == .regular &&
+            !$0.isHidden && !$0.isTerminated && $0.bundleIdentifier != nil
+        }
     }
+
     func refresh() {
-        guard !busy, active else { return }
-        let remaining = hidden.filter { record in
-            guard let app = NSRunningApplication(processIdentifier:record.pid) else { return false }
-            return record.matches(app) && app.isHidden
-        }
-        if hidden != remaining { save(remaining) }
+        guard !busy, hasFocused else { return }
+        let plan = FocusPlan(kept:kept,visible:visible.compactMap(\.bundleIdentifier))
+        let focused = plan?.others.isEmpty == true
+        if active && !focused { message = nil }
+        if active != focused { active = focused }
     }
-    func toggle() {
-        guard !busy else { return }
-        if active { restore(); return }
-        guard !kept.isEmpty else { message = "Select the apps to keep visible first."; return }
-        let running = NSWorkspace.shared.runningApplications
-        guard let anchor = kept.lazy.compactMap({ id in running.first { $0.bundleIdentifier == id && $0.activationPolicy == .regular && !$0.isHidden } }).first else {
+
+    @discardableResult func apply() -> Bool {
+        guard !busy else { return true }
+        guard !kept.isEmpty else { message = "Select the apps to keep visible first."; return false }
+        let apps = visible
+        guard let plan = FocusPlan(kept:kept,visible:apps.compactMap(\.bundleIdentifier)),
+              let anchor = apps.first(where:{ $0.bundleIdentifier == plan.anchor }) else {
+            active = false
             message = "Open one of your selected apps first."
-            return
+            return false
         }
-        if let current = NSWorkspace.shared.frontmostApplication, !kept.contains(current.bundleIdentifier ?? ""),
-           current.processIdentifier != getpid() { anchor.activate() }
-        let candidates = running.compactMap { app -> HiddenApp? in
-            guard app.processIdentifier != getpid(), let id = app.bundleIdentifier,
-                  Self.shouldHide(id,kept:kept,alreadyHidden:app.isHidden,regular:app.activationPolicy == .regular) else { return nil }
-            return HiddenApp(id:id,pid:app.processIdentifier,launched:app.launchDate)
+        hasFocused = true
+        let targets = apps.filter { plan.others.contains($0.bundleIdentifier ?? "") }
+        guard !targets.isEmpty else {
+            active = true
+            message = "Already focused. No other apps to hide."
+            return true
         }
-        // On macOS 27 both hide() and unhide() may return false even when
-        // the request succeeds asynchronously. Record before requesting.
-        save(candidates)
-        for record in candidates {
-            if let app = NSRunningApplication(processIdentifier:record.pid),record.matches(app) { app.hide() }
-        }
-        message = candidates.isEmpty ? "No other apps to hide." : nil
-        settle()
-    }
-    func restore(terminating:Bool = false) {
-        guard active else { return }
-        for record in hidden {
-            guard let app = NSRunningApplication(processIdentifier:record.pid), record.matches(app) else { continue }
-            if app.isHidden { app.unhide() }
-        }
-        if terminating { return }
-        message = nil
-        settle(restoring:true)
-    }
-    private func settle(restoring:Bool = false) {
         busy = true
+        message = nil
+        if targets.contains(where:{ $0.isActive }) { anchor.activate() }
+        for app in targets { app.hide() }
+        // hide() can return false on macOS 27 even when the hide succeeds.
         Task {
             try? await Task.sleep(for:.milliseconds(500))
             busy = false
             refresh()
-            if !restoring && !active && message == nil { message = "No apps were hidden." }
-            if restoring && active { message = "Some apps stayed hidden. Try Restore again." }
+            let count = targets.filter { $0.isHidden && !$0.isTerminated }.count
+            if count < targets.count {
+                message = "Some apps stayed visible. Try Refocus again."
+            } else {
+                message = count == 1 ? "Hid 1 app." : "Hid \(count) apps."
+            }
         }
+        return true
     }
     func badge() -> AnyView { AnyView(FocusBadge(source:self)) }
     func panel(close:@escaping () -> Void) -> AnyView { AnyView(FocusPanel(source:self,close:close)) }
@@ -99,7 +100,7 @@ struct HiddenApp: Codable, Equatable {
 private struct FocusBadge: View {
     @ObservedObject var source:FocusWidget
     var body: some View {
-        Label(source.active ? "Restore" : "Focus",systemImage:source.active ? "rectangle.stack.fill" : "moon.fill")
+        Label(source.actionTitle,systemImage:source.hasFocused ? "arrow.clockwise" : "moon.fill")
             .font(.system(size:13,weight:.bold,design:.rounded)).foregroundStyle(source.active ? Color.lime : Color.violet)
     }
 }
@@ -116,7 +117,7 @@ private struct FocusPanel: View {
         VStack(alignment:.leading,spacing:12) {
             WidgetTitle(title:"Focus",symbol:"moon.fill",close:close)
             HStack {
-                Text(source.active ? "\(source.hidden.count) apps hidden" : "Keep visible").fontWeight(.bold)
+                Text("Keep visible").fontWeight(.bold)
                 Spacer()
                 Text(source.shortcut).foregroundStyle(Color.violet)
             }
@@ -136,16 +137,16 @@ private struct FocusPanel: View {
                             }.padding(.horizontal,10).frame(height:34)
                                 .background((kept ? Color.lime : Color.white).opacity(kept ? 0.09 : 0.04),in:RoundedRectangle(cornerRadius:9))
                                 .contentShape(Rectangle())
-                        }.disabled(source.active || source.busy)
+                        }.disabled(source.busy)
                     }
                 }
             }.frame(height:220)
-            Text(source.message ?? "Hides other visible apps. Restore brings back only what Sightbar hid.").foregroundStyle(Color.dim)
+            Text(source.message ?? "Hide other visible apps. Run again whenever clutter comes back.").foregroundStyle(Color.dim)
                 .frame(height:34,alignment:.leading)
-            Button { source.toggle() } label: {
-                Text(source.active ? "Restore apps" : "Start focus").fontWeight(.bold)
+            Button { source.apply() } label: {
+                Text(source.busy ? "Focusing…" : source.actionTitle).fontWeight(.bold)
                     .frame(maxWidth:.infinity).frame(height:34).foregroundStyle(Color.ink).background(Color.lime,in:Capsule())
-            }.disabled(source.busy || (!source.active && source.kept.isEmpty))
+            }.disabled(source.busy || source.kept.isEmpty)
         }.widgetCard().onAppear { apps = Guest.running().filter { !$0.accessory }.sorted { $0.name < $1.name } }
     }
 }

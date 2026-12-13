@@ -1,6 +1,40 @@
 import AppKit
+import SwiftUI
+import Carbon.HIToolbox
 
 @main struct Checks {
+    @MainActor static func checkPanelKeys() {
+        var actions = [String]()
+        let window = LauncherWindow(contentRect:NSRect(x:0,y:0,width:240,height:180),styleMask:.borderless,backing:.buffered,defer:false)
+        let panel = VStack {
+            Button("First") { actions.append("first") }
+            Button("Disabled") { actions.append("disabled") }.disabled(true)
+            Slider(value:.constant(0.5)).panelSlider { actions.append("slide \($0)") }
+            Button("Last") { actions.append("last") }
+        }.panelNavigation()
+        let view = NSHostingView(rootView:panel)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        func press(_ code:Int,_ flags:NSEvent.ModifierFlags = [],repeating:Bool = false) {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,
+                windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",
+                isARepeat:repeating,keyCode:UInt16(code))!
+            window.sendEvent(event)
+        }
+        press(kVK_Tab,.shift)
+        press(kVK_Return)
+        press(kVK_Return,repeating:true)
+        press(kVK_Tab)
+        press(kVK_Space)
+        press(kVK_Tab)
+        press(kVK_LeftArrow)
+        press(kVK_RightArrow)
+        press(kVK_Tab,.shift)
+        press(kVK_Return)
+        precondition(actions == ["last","first","slide -1","slide 1","first"])
+        print("Passed panel navigation, disabled controls, keyboard activation and slider adjustments.")
+    }
+
     @MainActor static func main() async throws {
         _ = NSApplication.shared
         let bytes = withUnsafeBytes(of:Float(5769.8)) { Array($0) }
@@ -10,12 +44,15 @@ import AppKit
         precondition(Fans.decode(type:0x666c7420,bytes:[255,255,255,255]) == nil)
         precondition(Fans.decode(type:0x666c7420,bytes:[0]) == nil)
         precondition(Fans.decode(type:0,bytes:bytes) == nil)
+        checkPanelKeys()
         checkWidgets()
         try! checkTower()
         try! checkRoster()
         let suite = "SightbarTests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
+        try checkNetwork()
+        try await checkWhisper(defaults)
         try! extensionsCheck(defaults)
         try oauthChecks()
         try await signOutChecks(defaults)
@@ -74,6 +111,112 @@ import AppKit
         print("Passed grouping, category overrides, search, sorting, persistence, paging and deduplication.")
     }
 
+    @MainActor static func checkWhisper(_ defaults:UserDefaults) async throws {
+        let helper = "com.apple.WorkflowKit.ShortcutsViewService"
+        precondition(NoteHandoff.isHelper(helper) && !NoteHandoff.isHelper("com.apple.shortcuts"))
+        precondition(NoteHandoff.decide(frontPID:11,bundle:helper,previous:12,busy:false) == .wait)
+        precondition(NoteHandoff.decide(frontPID:nil,bundle:nil,previous:12,busy:true) == .wait)
+        precondition(NoteHandoff.decide(frontPID:12,bundle:nil,previous:12,busy:true) == .wait)
+        precondition(NoteHandoff.decide(frontPID:12,bundle:nil,previous:12,busy:false) == .restore)
+        precondition(NoteHandoff.decide(frontPID:-1,bundle:nil,previous:12,busy:true) == .dismiss)
+        precondition(NoteHandoff.decide(frontPID:-1,bundle:nil,previous:12,busy:false) == .dismiss)
+        let example = try Data(contentsOf:URL(fileURLWithPath:"Examples/WhisperNotes.json"))
+        let design = try Recipe.generated(String(decoding:example,as:UTF8.self))
+        precondition(design == .whisper && Recipe.instruction.contains("copyNote"))
+        var invalid = design
+        invalid.readings = [.date]
+        precondition((try? Recipe.parse(invalid.json)) == nil)
+        precondition((try? Recipe.generated("null")) == nil)
+        precondition(!Recipe.blank.valid)
+        let sample = String(repeating:"Synthetic note 🎙️\n",count:100)
+        let decoded = try WhisperNotes.decode(Data(sample.utf8))
+        precondition(decoded == sample)
+        for bytes in [Data(),Data(" \n".utf8),Data([0xff]),Data(count:WhisperNotes.limit+1)] {
+            precondition((try? WhisperNotes.decode(bytes)) == nil)
+        }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let notes = WhisperNotes(read:{ sample })
+        notes.refresh()
+        precondition(!notes.busy && notes.text == nil)
+        notes.setAccess(true)
+        notes.refresh()
+        while notes.busy { await Task.yield() }
+        precondition(notes.text == sample && notes.excerpt.count == 800 && !notes.copied && board.string(forType:.string) == nil)
+        notes.copy(to:board)
+        precondition(notes.copied && board.string(forType:.string) == sample)
+        notes.refresh()
+        notes.setAccess(false)
+        await Task.yield()
+        board.clearContents()
+        notes.copy(to:board)
+        precondition(notes.text == nil && !notes.copied && board.string(forType:.string) == nil)
+        let failure = WhisperNotes(read:{ throw StudioError("Fixture failure") })
+        failure.setAccess(true)
+        failure.refresh()
+        while failure.busy { await Task.yield() }
+        precondition(failure.status == "Fixture failure" && failure.text == nil)
+        let library = WidgetLibrary(defaults:defaults)
+        precondition(!library.notes.enabled)
+        library.setIntegrations([.whisper])
+        precondition(library.notes.enabled && WidgetLibrary(defaults:defaults).notes.enabled)
+        library.setIntegrations([])
+        precondition(!library.notes.enabled)
+        defaults.removeObject(forKey:"integrations")
+        print("Passed Whisper Notes generation, access, cancellation, decoding and full-text copy.")
+    }
+
+    @MainActor static func checkNetwork() throws {
+        let suite = "SightbarNetworkTests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let design = try Recipe.parse(Data(contentsOf:URL(fileURLWithPath:"Examples/Network.json")))
+        precondition(design == .network && Recipe.starters.contains(design))
+        let midnight = Calendar.current.startOfDay(for:Date())
+        func time(_ offset:Double) -> Date { midnight.addingTimeInterval(offset) }
+        var sample:[String:Traffic]? = ["en0":Traffic(down:8_000_000_000,up:60)]
+        var reads = 0
+        let meter = NetworkMeter(defaults:defaults) { reads += 1; return sample }
+        meter.tick(visible:true)
+        precondition(reads == 0)
+        meter.setActive(true,now:time(-10))
+        sample = ["en0":Traffic(down:8_000_008_000,up:100),"en1":Traffic(down:500,up:500)]
+        meter.tick(visible:false,now:time(-9))
+        precondition(reads == 1)
+        meter.tick(visible:true,now:time(-8))
+        precondition(meter.speed == Traffic(down:4000,up:20) && meter.session.total == 8040)
+        sample = ["en0":Traffic(down:2,up:102),"en1":Traffic(down:510,up:503)]
+        meter.tick(visible:true,now:time(-7))
+        precondition(meter.day.bytes == Traffic(down:8010,up:45))
+        sample = ["en1":Traffic(down:530,up:513)]
+        meter.tick(visible:true,now:time(1))
+        precondition(meter.speed == nil && meter.day.bytes.total == 30 && meter.session.total == 8085)
+        meter.resetSession(now:time(2))
+        precondition(meter.session.total == 0 && meter.day.bytes.total == 30)
+        sample = nil
+        meter.tick(visible:true,now:time(3))
+        precondition(!meter.available && meter.speed == nil)
+        sample = ["en1":Traffic(down:9000,up:9000)]
+        meter.tick(visible:true,now:time(4))
+        precondition(meter.session.total == 0)
+        meter.setActive(false,now:time(5))
+        precondition(NetworkMeter(defaults:defaults).day.bytes.total == 30)
+        precondition(Traffic.format(2_410_000_000) == "2.41 GB")
+        let library = WidgetLibrary(defaults:defaults)
+        let item = library.install(design,id:nil,pin:false)!
+        precondition(library.network.started == nil)
+        library.showing = item
+        let start = library.network.started
+        precondition(start != nil)
+        library.toggle(item)
+        library.showing = nil
+        precondition(library.network.started == start)
+        guard case .custom(let id) = item else { fatalError() }
+        library.install(.starters[0],id:id,pin:true)
+        precondition(library.network.started == nil)
+        print("Passed network totals, rates, resets, missing samples, rollover, persistence and pin lifecycle.")
+    }
+
     @MainActor static func extensionsCheck(_ defaults:UserDefaults) throws {
         let sample = Recipe.starters[0]
         for starter in Recipe.starters {
@@ -116,18 +259,39 @@ import AppKit
         defaults.removeObject(forKey:"designs")
         defaults.removeObject(forKey:"integrations")
         let keeps = ["org.example.browser","org.example.editor"]
-        let focus = FocusWidget(defaults:defaults)
-        precondition(focus.kept.isEmpty)
-        focus.toggle()
-        precondition(focus.message != nil && !focus.active)
-        precondition(!FocusWidget.shouldHide("other",kept:[],alreadyHidden:false,regular:true))
-        for id in keeps { precondition(!FocusWidget.shouldHide(id,kept:keeps,alreadyHidden:false,regular:true)) }
-        precondition(!FocusWidget.shouldHide("other",kept:keeps,alreadyHidden:true,regular:true))
-        precondition(!FocusWidget.shouldHide("other",kept:keeps,alreadyHidden:false,regular:false))
-        precondition(FocusWidget.shouldHide("other",kept:keeps,alreadyHidden:false,regular:true))
+        defaults.set(Data("[]".utf8),forKey:"focusHidden")
+        let focus = FocusWidget(defaults:defaults,running:{ [] })
+        precondition(defaults.object(forKey:"focusHidden") == nil && focus.kept.isEmpty)
+        precondition(!focus.apply() && focus.message != nil && !focus.active)
+        focus.change(keeps[0])
+        precondition(!focus.apply() && !focus.active)
+        defaults.removeObject(forKey:"focusKeep")
+        precondition(FocusPlan(kept:[],visible:["other"]) == nil)
+        precondition(FocusPlan(kept:keeps,visible:["other"]) == nil)
+        let firstPass = FocusPlan(kept:keeps,visible:keeps + ["other"])!
+        precondition(firstPass.others == ["other"] && firstPass.anchor == keeps[0])
+        precondition(FocusPlan(kept:keeps,visible:keeps)?.others == [])
+        let nextPass = FocusPlan(kept:keeps,visible:[keeps[1],"new","other","other"])!
+        precondition(nextPass.others == ["new","other"] && nextPass.anchor == keeps[1])
+        precondition(FocusPlan(kept:keeps + ["new"],visible:keeps + ["new"])?.others == [])
         precondition(FanPreset.index(for:.full,in:["Automatic","Full blast","Others"]) == 1)
         precondition(FanPreset.index(for:.full,in:["Automatic","Full blast","Full blast"]) == nil)
         precondition(FanPreset.index(for:.automatic,in:["Automatic","Custom"]) == nil)
+        let tray = ["Show Macs Fan Control","Fan presets:","  Automatic ","Full\u{a0}blast","More"]
+        precondition(FanPreset.index(for:.automatic,in:tray) == 2)
+        precondition(FanPreset.index(for:.full,in:tray) == 3)
+        precondition(FanPreset.index(for:.full,in:tray + ["FULL BLAST"]) == nil)
+        precondition(FanPreset.index(for:.full,in:["Automatic","Full blast custom"]) == nil)
+        for outcome:FanPreset.Result in [.already,.missing,.noMenu,.disabled,.uncertain,.permission,.noIcon] {
+            var presses = 0
+            let result = FanPreset.switchOnce(request:{ presses += 1; return outcome },checkMark:{ fatalError() })
+            precondition(presses == 1 && result == outcome)
+        }
+        for verified in [false,true] {
+            var presses = 0
+            let result = FanPreset.switchOnce(request:{ presses += 1; return .selected },checkMark:{ verified })
+            precondition(presses == 1 && result == (verified ? .selected : .uncertain))
+        }
         let raw = Data("""
         {"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},
           "device_not_connected":[{"AirPods":{"device_batteryLevelLeft":"54%","device_batteryLevelRight":"21%","device_batteryLevelCase":"120%","device_address":"AA:BB:CC:DD:EE:FF"}}],

@@ -1,3 +1,5 @@
+<img src="Docs/Sightbar.png" width="96" align="right" alt="">
+
 # Sightbar
 
 **A second bar for live controls on macOS.** Press **Option–Space** or click the lime sunglasses. Check your fan speed, switch headphones, or see which coding agents need you. Press Escape and get back to work.
@@ -26,9 +28,9 @@ The script builds a local app in the project directory. To keep it in Applicatio
 
 ## Make it yours
 
-1. **Pick your sources.** Fans and sound work immediately on supported hardware. T3 Code, Grok Bot, Token Meter and Bluetooth start off. Turn on only the ones you want in **Integrations**.
+1. **Pick your sources.** Fans and sound work immediately on supported hardware. T3 Code, Grok Bot, Token Meter, Whisper Notes and Bluetooth start off. Turn on only the ones you want in **Integrations**.
 2. **Arrange the bar.** Click the sliders, pin a widget, and use the arrows to move it. Click a widget’s name to open it without pinning it. Choose which apps stay visible in **Focus** before hiding anything.
-3. **Learn one shortcut.** Press **Option–Space**, use **Tab** or **Shift–Tab** to move, then press **Return**. Keys **1–4** open pinned widgets directly. Press **Escape** to step back.
+3. **Learn one shortcut.** Press **Option–Space**, use **Tab** or **Shift–Tab** to move, then press **Return**. Inside a widget, keep tabbing to a control, then use **Return** or **Space** on buttons and the arrow keys on sliders. Keys **1–4** on the bar open pinned widgets directly. Press **Escape** to step back.
 
 Right-click the glasses to see the active shortcuts. If another app owns Option–Space, Sightbar tries Control–Space and then Control–grave. **Control–Option–B** is a backup. Sightbar leaves other apps’ settings alone.
 
@@ -36,9 +38,11 @@ Right-click the glasses to see the active shortcuts. If another app owns Option�
 | --- | --- |
 | Fans and sound | Check RPM history, switch Macs Fan Control presets, mute or change the output volume. |
 | Bluetooth | Check AirPods battery levels and connect or disconnect paired devices. |
-| Focus | Keep selected apps visible, hide the others and restore just the ones Sightbar hid. |
+| Focus | Keep selected apps visible. Press Control–Option–F again to hide new clutter. |
 | Agent Control Tower | Check working, waiting and completed T3 Code chats. Expand helpers or jump into a thread. |
 | Grok Bot | Pick a bot, draft a message, review in Grok or explicitly send through the desktop app. |
+| [Whisper Notes](Docs/Guide.md#whisper-notes) | Preview the last transcription and copy the full note using Apple Shortcuts. |
+| [Network](Examples/Network.json) | See upload and download speeds, track data usage while monitoring, and reset the session counter. |
 | Token Meter | Inspect today’s usage, seven-day totals and available plan limits from the local cache. |
 
 ## Build a widget in a minute

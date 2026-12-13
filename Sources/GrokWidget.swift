@@ -187,25 +187,29 @@ private struct GrokPanel: View {
                 }
             } else {
                 ScrollView {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6) {
-                        ForEach(bot.bots) { entry in
-                            let picked = entry.id == bot.selected
-                            Button {
-                                bot.select(entry)
-                                failed = false
-                                focus = true
-                            } label: {
-                                Text(entry.name).lineLimit(1).font(.system(size:12,weight:.semibold,design:.rounded))
-                                    .frame(maxWidth:.infinity).frame(height:30)
-                                    .foregroundStyle(picked ? Color.ink : Color.cream)
-                                    .background(picked ? Color.lime : Color.white.opacity(0.07),in:Capsule())
-                                    .contentShape(Capsule())
-                            }.help(entry.name).disabled(bot.busy || bot.uncertain)
+                    Grid(horizontalSpacing:6,verticalSpacing:6) {
+                        ForEach(Array(stride(from:0,to:bot.bots.count,by:3)),id:\.self) { start in
+                            GridRow {
+                                ForEach(bot.bots[start..<min(start+3,bot.bots.count)]) { entry in
+                                    let picked = entry.id == bot.selected
+                                    Button {
+                                        bot.select(entry)
+                                        failed = false
+                                        focus = true
+                                    } label: {
+                                        Text(entry.name).lineLimit(1).font(.system(size:12,weight:.semibold,design:.rounded))
+                                            .frame(maxWidth:.infinity).frame(height:30)
+                                            .foregroundStyle(picked ? Color.ink : Color.cream)
+                                            .background(picked ? Color.lime : Color.white.opacity(0.07),in:Capsule())
+                                            .contentShape(Capsule())
+                                    }.help(entry.name).disabled(bot.busy || bot.uncertain)
+                                }
+                            }
                         }
                     }
                 }.frame(height:bot.bots.count <= 3 ? 30 : 68)
                 TextField("Message \(bot.target?.name ?? "bot")…",text:$bot.draft,axis:.vertical)
-                    .font(.system(size:14)).textFieldStyle(.plain).lineLimit(4...4).focused($focus)
+                    .font(.system(size:14)).textFieldStyle(.plain).lineLimit(4...4).panelField($focus)
                     .padding(11).background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:11))
                     .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(Color.violet.opacity(focus ? 0.7 : 0.22)))
                     .disabled(bot.busy || bot.uncertain)

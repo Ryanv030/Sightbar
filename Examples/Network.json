@@ -1,0 +1,7 @@
+{
+  "title": "Network",
+  "tint": "lime",
+  "readings": ["dataToday", "download", "upload", "session"],
+  "actions": [],
+  "warnBelow": 0
+}

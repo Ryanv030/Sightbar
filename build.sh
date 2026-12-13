@@ -23,10 +23,16 @@ cp Info.plist "$app/"
 compile Sources/*.swift -o "$app/MacOS/Sightbar"
 icons=.build/Sightbar.iconset
 mkdir -p "$icons"
-"$app/MacOS/Sightbar" --icon .build/icon.png
+"$app/MacOS/Sightbar" --icon .build/icon.png --compact-icon .build/icon-compact.png
 for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" .build/icon.png --out "$icons/icon_${size}x${size}.png" >/dev/null
-  sips -z "$((size*2))" "$((size*2))" .build/icon.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+  for scale in 1 2; do
+    pixels=$((size * scale))
+    sourceIcon=.build/icon.png
+    suffix=""
+    if (( pixels <= 32 )); then sourceIcon=.build/icon-compact.png; fi
+    if (( scale == 2 )); then suffix="@2x"; fi
+    sips -z "$pixels" "$pixels" "$sourceIcon" --out "$icons/icon_${size}x${size}${suffix}.png" >/dev/null
+  done
 done
 iconutil -c icns "$icons" -o "$app/Resources/Sightbar.icns"
 cp LICENSE ThirdPartyNotices.txt "$app/Resources/"

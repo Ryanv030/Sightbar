@@ -13,6 +13,8 @@ private final class Host: NSObject, NSApplicationDelegate {
     private var towerTimer: Timer?
     private var towerSubscription: AnyCancellable?
     private var detail: LauncherWindow?
+    private var previousApp:pid_t?
+    private var noteHandoff:Task<Void,Never>?
     private var showing: Widget? {
         get { library.showing }
         set { library.showing = newValue }
@@ -35,7 +37,7 @@ private final class Host: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         if let path = argument("--icon") {
-            do { try exportIcon(path); exit(0) }
+            do { try exportIcon(path,smallPath:argument("--compact-icon")); exit(0) }
             catch { print(error); exit(1) }
         }
         makeHandle()
@@ -55,7 +57,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.refreshTower() }
         }
         readoutSubscription = meters.objectWillChange.receive(on:RunLoop.main).sink { [weak self] _ in self?.updateReadout() }
-        meters.start { [weak self] in self?.shelf.isVisible == true || self?.detail != nil }
+        meters.start(network:library.network) { [weak self] in self?.shelf.isVisible == true || self?.detail != nil }
         updateReadout()
         screen = NSScreen.main
         model.available = (screen?.visibleFrame.width ?? 1200)-24
@@ -79,7 +81,8 @@ private final class Host: NSObject, NSApplicationDelegate {
             fflush(stdout)
         }
         let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification] {
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
             center.addObserver(self,selector:#selector(changed),name:name,object:nil)
         }
         NotificationCenter.default.addObserver(self,selector:#selector(screensChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
@@ -195,8 +198,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         lastPress = now
         if id == 4 {
             if shelf.isVisible { closeShelf() }
-            library.focus.toggle()
-            if library.focus.message != nil { openShelf(); showWidget(.app(library.focus.id)) }
+            if !library.focus.apply() { openShelf(); showWidget(.app(library.focus.id)) }
             return
         }
         if id == 3 || id == 5 || id == 6 {
@@ -356,10 +358,42 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if !studio.fileDialog { closeShelf() }
+        guard !studio.fileDialog else { return }
+        // Shortcuts briefly takes focus to show its menu-bar UI. Closing
+        // here would cancel the very request we just started.
+        guard library.notes.busy, let detail,
+              NoteHandoff.isHelper(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else {
+            closeShelf()
+            return
+        }
+        noteHandoff?.cancel()
+        noteHandoff = Task { [weak self,weak detail] in
+            // Let permission prompts finish. Never revive a dismissed panel
+            // or take focus from an unrelated app the user switched to.
+            let deadline = ContinuousClock.now + .seconds(WhisperNotes.timeout + 1)
+            while ContinuousClock.now < deadline {
+                do { try await Task.sleep(for:.milliseconds(50)) } catch { return }
+                guard let self,let detail,self.detail === detail,!NSApp.isActive else { return }
+                let front = NSWorkspace.shared.frontmostApplication
+                switch NoteHandoff.decide(frontPID:front?.processIdentifier,bundle:front?.bundleIdentifier,
+                                          previous:self.previousApp,busy:self.library.notes.busy) {
+                case .wait: continue
+                case .restore:
+                    NSApp.activate(ignoringOtherApps:true)
+                    detail.makeKeyAndOrderFront(nil)
+                case .dismiss: self.closeShelf()
+                }
+                return
+            }
+            if let self,let detail,self.detail === detail,!NSApp.isActive { self.closeShelf() }
+        }
     }
 
     private func openShelf(at click: NSPoint? = nil) {
+        if !shelf.isVisible {
+            previousApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            (handle.contentView as? Handle)?.didOpenShelf()
+        }
         closeWidget()
         meters.refreshSound()
         meters.refreshFansIfNeeded()
@@ -439,6 +473,8 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     private func closeWidget() {
+        noteHandoff?.cancel()
+        noteHandoff = nil
         guard detail != nil else { return }
         detail?.orderOut(nil)
         detail = nil
@@ -449,6 +485,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     private func showWidget(_ kind:Widget,snapshotPath:String? = nil) {
         showHint(nil)
         if showing == kind { closeWidget(); return }
+        let previous = showing
         closeWidget()
         showing = kind
         meters.refreshFansIfNeeded()
@@ -458,7 +495,14 @@ private final class Host: NSObject, NSApplicationDelegate {
             guard self?.showing == kind else { return }
             self?.closeWidget()
         }
-        let requested = library.requiresAccess(kind)
+        // Return directly to the saved widget after its Enable button.
+        var returnTo = kind
+        var requested = library.requiresAccess(kind)
+        if kind == .integrations, case .custom(let id) = previous, !library.notes.enabled,
+           library.design(id)?.readings.contains(.whisper) == true {
+            requested = .whisper
+            returnTo = .custom(id)
+        }
         if kind == .integrations || requested != nil {
             let firstRun = !library.reviewedIntegrations
             root = AnyView(IntegrationPanel(library:library,requested:requested,save:{ [weak self] choices in
@@ -468,7 +512,7 @@ private final class Host: NSObject, NSApplicationDelegate {
                 self.refreshTower()
                 self.updateReadout()
                 close()
-                if let requested, choices.contains(requested) { self.showWidget(kind) }
+                if let requested, choices.contains(requested) { self.showWidget(returnTo) }
                 else if firstRun && !choices.isEmpty { self.showWidget(.organize) }
             },close:close))
         } else if case .app(let id) = kind {
@@ -479,6 +523,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             root = AnyView(StudioView(model:studio,library:library,meters:meters,close:close,
                 open:{ [weak self] item in self?.showWidget(item) }))
         } else if case .custom(let id) = kind, let design = library.design(id) {
+            if snapshotPath == nil && design.readings.contains(.whisper) { library.notes.refresh() }
             root = AnyView(CustomPanel(id:id,design:design,meters:meters,library:library,studio:studio,
                 open:{ [weak self] item in self?.showWidget(item) },close:close))
         } else if kind == .organize {
@@ -617,7 +662,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         action("Edit widgets…",#selector(editWidgets))
         action("Agent Control Tower" + (shortcuts[6] == nil ? "" : "  " + library.tower.shortcut),#selector(openTower))
         action("Bluetooth" + (shortcuts[5] == nil ? "" : "  " + library.bluetooth.shortcut),#selector(openBluetooth))
-        action((library.focus.active ? "Restore apps" : "Focus") + (shortcuts[4] == nil ? "" : "  " + library.focus.shortcut),#selector(toggleFocus))
+        action(library.focus.actionTitle + (shortcuts[4] == nil ? "" : "  " + library.focus.shortcut),#selector(applyFocus))
         action("Running apps",#selector(browseApps))
         menu.addItem(.separator())
         let bindings = NSMenu()
@@ -653,7 +698,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         refreshTower()
     }
     @objc private func openBluetooth() { openShelf(); showWidget(.app(library.bluetooth.id)) }
-    @objc private func toggleFocus() { hotKey(4) }
+    @objc private func applyFocus() { hotKey(4) }
 
     @objc private func editWidgets() {
         if !shelf.isVisible { openShelf() }
@@ -679,7 +724,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         return true
     }
     func applicationWillTerminate(_ notification: Notification) {
-        library.focus.restore(terminating:true)
+        library.network.setActive(false)
         studio.shutdown()
         for ref in shortcuts.values { UnregisterEventHotKey(ref) }
     }

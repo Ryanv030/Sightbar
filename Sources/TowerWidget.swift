@@ -139,7 +139,7 @@ private struct TowerPanel:View {
                 }.disabled(opening).keyboardShortcut("n",modifiers:.command).help("New chat in T3 Code · ⌘N")
                 Button(action:close) {
                     Image(systemName:"xmark.circle.fill").font(.system(size:17)).foregroundStyle(Color.dim)
-                }.accessibilityLabel("Close")
+                }.buttonStyle(.plain).accessibilityLabel("Close")
             }
             HStack(spacing:7) {
                 ForEach(TowerLane.allCases,id:\.self) { lane in
@@ -150,7 +150,7 @@ private struct TowerPanel:View {
                 Image(systemName:"magnifyingglass").foregroundStyle(Color.dim)
                 TextField("Find a chat, project or model",text:$search)
                     .textFieldStyle(.plain).lineLimit(1).foregroundStyle(Color.cream)
-                    .focused($typing)
+                    .panelField($typing,browse:navigate)
                     .onChange(of:search) { highlighted = nil }
                 if let live = source.live {
                     keyHint(matches(live))
@@ -178,16 +178,16 @@ private struct TowerPanel:View {
                 Spacer()
                 if !UserDefaults.standard.bool(forKey:"nativeLauncher") {
                     Toggle("Beside glasses",isOn:$source.showInHandle).toggleStyle(.checkbox).controlSize(.small)
-                        .tint(Color.lime)
+                        .tint(Color.lime).panelAction { source.showInHandle.toggle() }
                 }
                 Text(source.shortcut).fontWeight(.semibold).padding(.horizontal,6).frame(height:21)
                     .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:6))
             }.font(.system(size:11,weight:.medium)).foregroundStyle(Color.dim)
-        }.buttonStyle(.plain).font(.system(size:12,weight:.medium)).foregroundStyle(Color.cream)
+        }.panelNavigation().font(.system(size:12,weight:.medium)).foregroundStyle(Color.cream)
             .padding(16).frame(width:452).modifier(Rail()).preferredColorScheme(.dark)
             .onAppear { typing = true }
             .onChange(of:selection) { highlighted = nil }
-            .onBrowseKey(navigate)
+            .onChange(of:typing) { if !typing { highlighted = nil } }
     }
 
     private func filter(_ lane:TowerLane) -> some View {
@@ -215,10 +215,17 @@ private struct TowerPanel:View {
         activity.visible(lane:selection,query:query,expanded:expanded)
     }
 
-    private func navigate(_ key:BrowseKey) -> Bool {
+    private func navigate(_ key:BrowseKey,tab:Bool) -> Bool {
         guard let live = source.live else { return false }
         let rows = matches(live)
         guard !rows.isEmpty else { return false }
+        // Arrows wrap inside search results. Tab continues into the other controls.
+        if tab, let highlighted,
+           (key == .next && highlighted == rows.last?.id) ||
+           (key == .previous && highlighted == rows.first?.id) {
+            self.highlighted = nil
+            return false
+        }
         guard let id = key.target(in:rows.map(\.id),from:highlighted) else { return true }
         if key == .open {
             if let row = rows.first(where:{ $0.id == id }) { open(row.url) }
@@ -258,7 +265,7 @@ private struct TowerPanel:View {
                             tile(row,agents:activity.children[row.id] ?? [])
                         }
                     }
-                }.id((selection?.name ?? "") + query)
+                }.buttonStyle(.plain).id((selection?.name ?? "") + query)
                     .onChange(of:highlighted) {
                         if let highlighted { proxy.scrollTo(highlighted) }
                     }

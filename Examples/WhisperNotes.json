@@ -1,0 +1,7 @@
+{
+  "title": "Whisper Notes",
+  "tint": "lavender",
+  "readings": ["whisper"],
+  "actions": ["copyNote"],
+  "warnBelow": 0
+}

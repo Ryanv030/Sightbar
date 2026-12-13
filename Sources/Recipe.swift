@@ -11,10 +11,17 @@ struct StudioError: LocalizedError {
 // executable code or user data can enter an installed widget through it.
 struct Recipe: Codable,Equatable {
     enum Reading:String,Codable,CaseIterable {
-        case battery, storage, uptime, clock, date, fans, volume, airpods, tokens, week, codex, reset, focus, working, attention, done
+        case battery, storage, uptime, clock, date, fans, volume, airpods, tokens, week, codex, reset, focus, working, attention, done, whisper
+        case dataToday, download, upload, session
+        var isNetwork:Bool { [.dataToday,.download,.upload,.session].contains(self) }
         var isTower:Bool { self == .working || self == .attention || self == .done }
         var label:String {
             switch self {
+            case .dataToday: return "Mac data today"
+            case .download: return "Download"
+            case .upload: return "Upload"
+            case .session: return "Session data"
+            case .whisper: return "Whisper Notes"
             case .battery: return "Mac battery"
             case .storage: return "Free storage"
             case .fans: return "Fan speed"
@@ -31,6 +38,11 @@ struct Recipe: Codable,Equatable {
         }
         var symbol:String {
             switch self {
+            case .dataToday: return "arrow.up.arrow.down"
+            case .download: return "arrow.down.circle.fill"
+            case .upload: return "arrow.up.circle.fill"
+            case .session: return "stopwatch"
+            case .whisper: return "waveform"
             case .battery: return "battery.75percent"
             case .storage: return "internaldrive.fill"
             case .uptime: return "stopwatch.fill"
@@ -50,10 +62,11 @@ struct Recipe: Codable,Equatable {
         }
     }
     enum Action:String,Codable,CaseIterable {
-        case focus, mute, bluetooth, fans, volume, tokens, grok, tower
+        case focus, mute, bluetooth, fans, volume, tokens, grok, tower, copyNote
         var label:String {
             switch self {
-            case .focus: return "Toggle focus"
+            case .copyNote: return "Copy note"
+            case .focus: return "Focus"
             case .mute: return "Toggle mute"
             case .bluetooth: return "Bluetooth"
             case .fans: return "Fan controls"
@@ -66,6 +79,7 @@ struct Recipe: Codable,Equatable {
         var symbol:String {
             switch self {
             case .focus: return "moon.fill"
+            case .copyNote: return "doc.on.doc"
             case .mute: return "speaker.slash.fill"
             case .bluetooth: return "headphones"
             case .fans: return "fanblades.fill"
@@ -83,7 +97,7 @@ struct Recipe: Codable,Equatable {
             case .tokens: return .app(Integration.tokens.rawValue)
             case .tower: return .app(TowerActivity.bundleID)
             case .grok: return .app(Integration.grok.rawValue)
-            case .focus,.mute: return nil
+            case .focus,.mute,.copyNote: return nil
             }
         }
     }
@@ -105,16 +119,22 @@ struct Recipe: Codable,Equatable {
     var actions:[Action]
     var warnBelow:Int
 
+    static let blank = Recipe(title:"",tint:.lime,readings:[],actions:[],warnBelow:0)
+    static let whisper = Recipe(title:"Whisper Notes",tint:.lavender,readings:[.whisper],actions:[.copyNote],warnBelow:0)
+    static let network = Recipe(title:"Network",tint:.lime,readings:[.dataToday,.download,.upload,.session],actions:[],warnBelow:0)
+    var usesNetwork:Bool { readings.contains(where: { $0.isNetwork }) }
     static let starters:[Recipe] = [
         .init(title:"AirPods & Volume",tint:.lime,readings:[.airpods,.volume],actions:[.bluetooth,.mute],warnBelow:20),
         .init(title:"Deep work",tint:.lavender,readings:[.focus,.clock,.tokens],actions:[.focus,.mute,.grok],warnBelow:0),
         .init(title:"Budget",tint:.lime,readings:[.codex,.reset,.tokens,.week],actions:[.tokens],warnBelow:15),
-        .init(title:"Vitals",tint:.peach,readings:[.fans,.battery,.storage,.uptime],actions:[.fans,.volume],warnBelow:15)
+        .init(title:"Vitals",tint:.peach,readings:[.fans,.battery,.storage,.uptime],actions:[.fans,.volume],warnBelow:15),
+        whisper, network
     ]
     var valid:Bool {
         title == title.trimmingCharacters(in:.whitespacesAndNewlines) && (1...32).contains(title.count)
         && !title.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
         && (1...4).contains(readings.count) && Set(readings).count == readings.count
+        && (!actions.contains(.copyNote) || readings.contains(.whisper))
         && actions.count <= 3 && Set(actions).count == actions.count && (0...100).contains(warnBelow)
     }
     var json:Data {
@@ -136,7 +156,7 @@ struct Recipe: Codable,Equatable {
             cleaned = cleaned.components(separatedBy:"\n").dropFirst().dropLast().joined(separator:"\n")
         }
         if cleaned.trimmingCharacters(in:.whitespacesAndNewlines) == "null" {
-            throw StudioError("That needs a new data source or control. Try one of the choices below.")
+            throw StudioError("Studio can only use the sources in Readings and Buttons. This request needs a new integration. No changes made.")
         }
         return try parse(Data(cleaned.utf8))
     }
@@ -148,6 +168,11 @@ struct Recipe: Codable,Equatable {
         warnBelow (integer 0 to 100 for red warning below percentage, 0 disables).
         Available readings: \(Reading.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
         Available actions: \(Action.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
+        Mac network readings: dataToday counts bytes sent and received today while monitoring, session counts
+        both since the last start or reset, download and upload are current speeds in bytes per second.
+        For Whisper Notes (also "Whipsr Notes" or "WhisperNotes"), whisper previews the latest transcription
+        and copyNote copies its entire text. Always include whisper with copyNote. There is no note history.
+        Example for previewing and copying the latest Whisper Notes note: \(String(decoding:Recipe.whisper.json,as:UTF8.self))
         All actions require a click. No code, markdown, outside sources or invented controls.
         Start fresh when asked for a new widget. For revisions keep unchanged fields.
         If the primary request cannot be met with these capabilities return only null.
@@ -177,9 +202,17 @@ struct ReadingValue {
 @MainActor struct Readings {
     let meters: Instruments
     let library:WidgetLibrary
-    func value(_ kind:Recipe.Reading,now:Date) -> ReadingValue {
+    func value(_ kind:Recipe.Reading,now:Date,sampleNetwork:Bool = false) -> ReadingValue {
         let tokens = library.tokens
         switch kind {
+        case .dataToday,.download,.upload,.session:
+            let meter = library.network
+            guard sampleNetwork || meter.available else { return ReadingValue("—") }
+            if kind == .dataToday { return ReadingValue(Traffic.format(sampleNetwork ? 2_410_000_000 : meter.day.bytes.total)) }
+            if kind == .session { return ReadingValue(Traffic.format(sampleNetwork ? 615_000_000 : meter.session.total)) }
+            guard let speed = sampleNetwork ? Traffic(down:1_240_000,up:218_000) : meter.speed else { return ReadingValue("—") }
+            return ReadingValue(Traffic.format(kind == .download ? speed.down : speed.up) + "/s")
+        case .whisper: return ReadingValue("Notes")
         case .clock: return ReadingValue(now.formatted(date:.omitted,time:.shortened))
         case .date: return ReadingValue(now.formatted(.dateTime.month(.abbreviated).day()))
         case .battery:
@@ -246,8 +279,11 @@ struct RecipeContent: View {
     @ObservedObject private var bluetooth:BluetoothWidget
     @ObservedObject private var tokens:TokenWidget
     @ObservedObject private var tower:TowerWidget
+    @ObservedObject private var notes:WhisperNotes
+    @ObservedObject private var network:NetworkMeter
+    let preview:Bool
     let open: ((Widget) -> Void)?
-    init(_ design:Recipe,badge:Bool = false,meters:Instruments,library:WidgetLibrary,open:((Widget)->Void)? = nil) {
+    init(_ design:Recipe,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,open:((Widget)->Void)? = nil) {
         self.design = design
         self.badge = badge
         self.meters = meters
@@ -256,13 +292,16 @@ struct RecipeContent: View {
         bluetooth = library.bluetooth
         tokens = library.tokens
         tower = library.tower
+        notes = library.notes
+        network = library.network
+        self.preview = preview
         self.open = open
     }
     var body:some View {
         TimelineView(.periodic(from:.now,by:20)) { context in
             let reader = Readings(meters:meters,library:library)
             if badge,let first = design.readings.first {
-                let value = reader.value(first,now:context.date)
+                let value = reader.value(first,now:context.date,sampleNetwork:preview)
                 HStack(spacing:6) {
                     Image(systemName:first.symbol).foregroundStyle(value.color(design))
                     Text(value.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
@@ -270,13 +309,18 @@ struct RecipeContent: View {
             } else {
                 VStack(spacing:7) {
                     ForEach(design.readings,id:\.self) { metric in
-                        let value = reader.value(metric,now:context.date)
-                        HStack {
-                            Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
-                            Spacer()
-                            Text(value.text).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
-                        }.padding(.horizontal,10).frame(height:31)
-                         .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
+                        if metric == .whisper {
+                            WhisperPreview(notes:notes,lines:open == nil ? (design.readings.count == 4 ? 1 : 2) : 5,tint:design.tint.color,
+                                           preview:open == nil,settings:{ open?(.integrations) })
+                        } else {
+                            let value = reader.value(metric,now:context.date,sampleNetwork:preview)
+                            HStack {
+                                Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
+                                Spacer()
+                                Text(value.text).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
+                            }.padding(.horizontal,10).frame(height:open == nil && design.readings.count == 4 ? 25 : 31)
+                             .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
+                        }
                     }
                     if !design.actions.isEmpty {
                         HStack(spacing:5) {
@@ -284,7 +328,8 @@ struct RecipeContent: View {
                                 Button {
                                     guard let open else { return }
                                     if let target = action.panel { open(target) }
-                                    else if action == .focus { focus.toggle() }
+                                    else if action == .focus { if !focus.apply() { open(.app(focus.id)) } }
+                                    else if action == .copyNote { notes.copy() }
                                     else if action == .mute { meters.mute() }
                                 } label: {
                                     HStack(spacing:4) {
@@ -293,7 +338,7 @@ struct RecipeContent: View {
                                     }.font(.system(size:11,weight:.semibold)).foregroundStyle(design.tint.color)
                                         .frame(maxWidth:.infinity).frame(height:30)
                                         .background(design.tint.color.opacity(0.12),in:Capsule()).contentShape(Capsule())
-                                }.disabled(open == nil || (action == .mute && !meters.sound.canMute) || (action == .focus && focus.busy))
+                                }.disabled(open == nil || (action == .copyNote && notes.text == nil) || (action == .mute && !meters.sound.canMute) || (action == .focus && focus.busy))
                             }
                         }.padding(.top,3)
                     }
@@ -306,7 +351,8 @@ struct RecipeContent: View {
         }
     }
     private func buttonTitle(_ action:Recipe.Action) -> String {
-        if action == .focus { return focus.active ? "Restore" : "Focus" }
+        if action == .copyNote && open != nil && notes.copied { return "Copied" }
+        if action == .focus { return focus.actionTitle }
         if action == .mute { return meters.sound.muted == true ? "Unmute" : "Mute" }
         return action.label
     }

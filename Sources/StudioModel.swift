@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 @MainActor final class StudioModel:ObservableObject {
     enum Provider:String,CaseIterable { case local = "Local", chat = "ChatGPT", codex = "Codex" }
-    @Published var design = Recipe.starters[0]
+    @Published var design = Recipe.blank
     @Published var editing:UUID?
     @Published var prompt = ""
     @Published var provider = Provider.local
@@ -22,7 +22,7 @@ import UniformTypeIdentifiers
     var connected:Bool { provider == .local || plan.label != nil }
     func start(_ id:UUID? = nil,design:Recipe? = nil) {
         guard !busy else { return }
-        self.design = design ?? Recipe.starters[0]
+        self.design = design ?? Recipe.blank
         editing = id
         previous = nil
         hasDraft = design != nil
@@ -31,7 +31,7 @@ import UniformTypeIdentifiers
         error = false
     }
     func revise(_ design:Recipe) {
-        previous = self.design
+        previous = self.design.valid ? self.design : nil
         self.design = design
         hasDraft = true
         message = nil
@@ -100,7 +100,7 @@ import UniformTypeIdentifiers
     func generate() {
         let request = prompt.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !request.isEmpty, request.count <= 1800, connected else { return }
-        let text = Recipe.prompt(request,previous:hasDraft ? design : nil)
+        let text = Recipe.prompt(request,previous:hasDraft && design != .blank ? design : nil)
         run(provider == .local ? "Building on your Mac…" : "Building with \(provider.rawValue)…") { [self] in
             if model.isEmpty { try await list() }
             try Task.checkCancellation()

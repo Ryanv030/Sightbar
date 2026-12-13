@@ -46,6 +46,12 @@ final class Handle: NSView {
     private var startX: CGFloat = 0
     private var moved = false
 
+    func didOpenShelf() {
+        guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        shades.removeAllSymbolEffects(animated:false)
+        shades.addSymbolEffect(.wiggle.clockwise.wholeSymbol,options:.nonRepeating.speed(1.4))
+    }
+
     override init(frame: NSRect) {
         super.init(frame:frame)
         wantsLayer = true

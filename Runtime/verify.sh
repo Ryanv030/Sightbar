@@ -32,8 +32,8 @@ if [[ "$mode" == release ]]; then
   done
   [[ $(grep '^TeamIdentifier=' <<< "$host") == "$(grep '^TeamIdentifier=' <<< "$signature")" ]]
 fi
-lipo -verify_arch "$arch" "$helper/MacOS/Drawing"
-lipo -verify_arch "$arch" "$app/MacOS/Sightbar"
+lipo "$helper/MacOS/Drawing" -verify_arch "$arch"
+lipo "$app/MacOS/Sightbar" -verify_arch "$arch"
 expected=$(bash Runtime/version.sh "$app/Info.plist")
 [[ $("$app/MacOS/Sightbar" --version) == "$expected" ]]
 diff -qr -x .DS_Store Examples/Canvas "$app/Resources/Widgets"

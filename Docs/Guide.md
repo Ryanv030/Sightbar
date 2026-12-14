@@ -10,7 +10,22 @@ Click the sunglasses or press **Option–Space**. Each opening starts on one com
 
 Inside a widget, **Tab** and **Shift–Tab** move the lime outline through available controls. **Return** or **Space** presses the highlighted button. Use the arrow keys on sliders. Text fields keep their usual editing keys. In Grok, **Shift–Tab** from the message field moves back through the bots. Press **Return** to choose one and resume typing. With a saved Focus list, **Shift–Tab** from a newly opened Focus panel jumps straight to **Focus** or **Refocus**. The widget picker also includes pin and reorder controls.
 
-Control–Option–B is the backup shortcut. **Control–Option–G** jumps straight to the Grok Bot composer even if it’s unpinned. Change the quick key under **Sliders → Settings → Sunglasses shortcut**. If the preferred key is busy, Sightbar tries Control–Space and then Control–grave. It leaves other apps’ shortcuts alone.
+### Global shortcuts
+
+Open **Sliders → Shortcuts** or right-click the glasses and choose **Keyboard Shortcuts**. Select a shortcut by clicking it or using Tab and Return. Press a key with Control, Option or Command. You can also include Shift. Escape cancels recording. Use **×** to disable just that shortcut or **↺** to restore its default. Changes apply immediately and stay on this Mac. You can always open the bar by clicking the glasses.
+
+| Action | Default |
+| --- | --- |
+| Active widget bar | Option–Space |
+| Backup launcher | Control–Option–B |
+| Focus / Refocus | Control–Option–F |
+| Bluetooth | Control–Option–A |
+| Agent Control Tower | Control–Option–T |
+| Grok Bot composer | Control–Option–G |
+
+If another Sightbar action has the combination or macOS rejects it, the previous shortcut stays in place. Disable a binding before assigning it to another action. Some system shortcuts never reach the recorder, and app-specific shortcuts can be overridden by global ones. Choose an uncommon combination. If a saved custom key is unavailable at launch, the editor shows **Unavailable** so you can reassign it.
+
+At launch, the default launcher tries Control–Space and then Control–grave if Option–Space is taken. The default Focus, Bluetooth and Tower shortcuts try adding Shift when busy. Check **Shortcuts** for the active bindings. The rest of this guide uses the defaults.
 
 ### Customize Sightbar
 
@@ -23,13 +38,23 @@ Open the sliders or right-click the glasses and choose **Customize Sightbar**. C
 - Click the fan icon or highlight it and press Return to toggle **Automatic** and **Full blast**. Sightbar checks the active preset before switching. If neither preset is clearly marked, the toggle makes no change. Click the RPM reading or open **Sliders → Library → Fan speeds** to see both fan speeds and up to a minute of history. Click a fan to choose its reading. Pin **Fan speeds** under Persistent to display its RPM. Sightbar reads RPM directly and delegates preset changes to Macs Fan Control. The undocumented AppleSMC interface varies by hardware and OS release. See [SMC protocol notes](https://github.com/raminsharifi/MacFanControl). Unavailable readings display a dash.
 - Click the speaker to adjust or mute the default output. Some external devices manage their own volume.
 - For a floating launcher, open the sliders and turn off **Use menu bar** in Persistent. Drag the floating sunglasses along the top edge. This mode has separate RPM and T3 toggles in the right-click menu. The native pins return when you switch back. If macOS hides the icon, press Control–Option–B to reach the sliders.
-- Highlight **Bluetooth** and press **Return** or **↓** to open the device list. The badge can show a headset name or battery percentage.
+- Highlight **Bluetooth** and press **Return** or **↓** to open the device list. The badge shows the number of connected devices when Bluetooth is on.
 
 ## Network
 
-Choose **Sliders → Create widget → Network → Add to bar** to install the Network starter. The active bar shows **↓ download** above **↑ upload** in Mbps, switching to Kbps below 1 Mbps. Usage totals are in decimal GB. Open Network for today’s total, separate download and upload totals, and a resettable session counter.
+Choose **Sliders → Create custom widget → Network → Add to bar** to install the Network starter. The active bar shows **↓ download** above **↑ upload** in Mbps, switching to Kbps below 1 Mbps. Usage totals are in decimal GB. Open Network for today’s total, separate download and upload totals, and a resettable session counter.
 
 Sightbar reads the Mac’s Wi-Fi and Ethernet byte counters about once a second while visible and every 15 seconds in the background. Each rate averages the most recent five seconds of traffic, updating about once a second. After a gap, the average starts with fresh samples. Daily and session totals count the original byte changes. A dash means Sightbar is waiting for a recent sample. Local transfers count too. No speed-test traffic is generated. Monitoring runs while Network is pinned or its panel is open. It cannot recover traffic from before monitoring started. Resetting the session leaves today’s total intact.
+
+## Wi-Fi
+
+**Wi-Fi** shows signal strength in dBm. A value closer to zero means a stronger signal. Open the widget to see background noise, signal-to-noise ratio and the transmit link rate between your Mac and its access point. For example, a signal of −54 dBm with noise at −94 dBm gives 40 dB of separation. More separation means the signal stands out more clearly. Use **Network** to see how much data is actually moving.
+
+The widget checks the current connection about every five seconds while displayed. **Off** means the radio is off. **No link** means the Mac has no usable signal reading. A dash marks an unavailable measurement.
+
+## CPU & GPU
+
+**CPU & GPU** puts both percentages in the bar. Open it to see up to 30 recent samples, newest on the right. CPU usage measures the share of time all cores spent busy. GPU usage comes from the graphics driver. If the driver supplies no reading, Sightbar shows a dash. CPU needs two samples after a pause.
 
 ## Agent Control Tower
 
@@ -49,39 +74,51 @@ This integration reads local T3 Code desktop metadata from `~/.t3/userdata/envir
 
 ## Quick controls
 
-**Control–Option–F** clears clutter. First choose which apps stay visible in **Sliders → Focus**. On the bar, click **Focus** or **Refocus** or highlight it and press **Return**. The bar closes when Focus runs. Click the chevron beside the label or press **↓** while highlighted to edit the list without hiding anything. If the list is empty or none of the chosen apps are visible, Sightbar opens settings automatically. Each pass hides other visible regular apps across Spaces, leaving menu extras and already-hidden apps alone. At least one chosen app must be visible. Apps stay hidden when you quit Sightbar. Open an app normally whenever you want it back.
+**Control–Option–F** clears clutter. First choose which apps stay visible in **Sliders → Library → Focus**. On the bar, click **Focus** or **Refocus** or highlight it and press **Return**. The bar closes when Focus runs. Click the chevron beside the label or press **↓** while highlighted to edit the list without hiding anything. If the list is empty or none of the chosen apps are visible, Sightbar opens settings automatically. Each pass hides other visible regular apps across Spaces, leaving menu extras and already-hidden apps alone. At least one chosen app must be visible. Apps stay hidden when you quit Sightbar. Open an app normally whenever you want it back.
 
-**Control–Option–A** opens **Bluetooth**. Known AirPods appear first. Click Connect or Disconnect for a single device. Disconnected battery readings are last-known values. The optional power control uses an undocumented macOS interface and asks for confirmation before switching everything off. macOS may request Bluetooth access. Some devices and profiles require Bluetooth Settings. For either shortcut, Sightbar tries the same key with Shift added if registration fails. Check the right-click menu for the registered keys.
+**Control–Option–A** opens **Bluetooth**. Connected devices appear first. Click Connect or Disconnect for a single device. Disconnected battery readings are last-known values. The optional power control uses an undocumented macOS interface and asks for confirmation before switching everything off. macOS may request Bluetooth access. Some devices and profiles require Bluetooth Settings. For either shortcut, Sightbar tries the same key with Shift added if registration fails. Check the right-click menu for the registered keys.
 
 **Automatic** and **Full blast** select [Macs Fan Control presets](https://crystalidea.com/macs-fan-control/fan-presets) for all fans. Enable its menu bar icon and allow Sightbar in Accessibility. Sightbar can start Macs Fan Control minimized. The menu can briefly appear while Sightbar locates the two English preset names and checks which is marked. If the switch is unconfirmed, check the active preset in Macs Fan Control. Sightbar never retries the preset press automatically. Switching presets can discard unsaved custom fan settings.
 
 ## Widget Studio
 
-Choose **Sliders → Create widget**, or right-click the sunglasses and choose **Widget Studio**.
+Open **Sliders → Create custom widget** or right-click the sunglasses and choose **Custom Widget Studio**.
 
-Studio can combine the sources listed under **Readings** and **Buttons**. Connecting a model does not grant access to other apps. Choose **New** to clear a draft and start blank.
+**Start from scratch** to combine your own readings and actions. Give the widget a name, choose a symbol and color, and use **Bar badge** to select the main reading. **Warn below** changes the color of low percentages.
 
-1. Pick a starter, adjust the menus, or describe a new widget. Try “Show my AirPods battery and volume, warn me below 20%, and add mute and Bluetooth buttons.”
-2. Optionally generate a design with a model. Ask for changes with **Revise**. **Swap versions** compares the last two designs. The preview shows live readings with actions disabled.
-3. Save to the library or choose **Add to bar**. Open the saved widget to edit, export or remove it.
-4. Share only the exported JSON. It contains the title, color, reading names, action names and warning threshold. Import opens an editable preview. See [the format and extension guide](../WIDGETS.md).
+Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi**. The cards use sample values. Edit any part of the design and choose **Add to bar**. Review the readings and buttons, then choose **Save access**. For Bluetooth, also enable **Bluetooth** in **Integrations**. The custom widget shows connected and paired counts and has a **Manage devices** button. **More templates** lists other examples and their requirements.
+
+### Get ideas from any assistant
+
+1. Choose **Copy prompt** (⌘C). Studio opens a text box for the reply. Paste the prompt into whichever chat you already use. It works in a browser without access to your Mac. Describe a routine and any apps or devices you use for it. For example, “I check free space before downloading large files.” You can ask for ideas using only built-in readings.
+2. Choose a suggestion or combine ideas. Copy the single block of widget code in the reply. There is no file to download.
+3. Use your bar shortcut or click the sunglasses to return to the box. Paste the code with **⌘V** or **Paste from clipboard**. Choose **Preview widget** (⌘Return). You can correct any errors in the box and try again.
+4. Check the sample preview and make any edits. **Add to bar** pins the widget. **Save to library** keeps it available for later. Review each reading and action and choose **Save access**. In a saved widget, **Access** lets you change these choices or disable all readings to pause the widget.
+
+<p align="center"><img src="paste-widget.png" width="612" alt="Paste widget code screen with the reply box, Copy again and Preview widget"></p>
+
+**Copy again** copies the prompt without changing the text in the box. **Back** or **Escape** clears the box and returns to your original design. If you already have widget code, choose **Paste widget** at the top of Studio to preview it directly.
+
+For revisions, choose **Edit** on the widget and **Copy prompt** to include its design. A successful preview updates your draft. **Swap versions** lets you compare it with the previous draft. Choose **New** to start a separate widget. **Import** opens a separate design from a JSON file. **Export** saves a [portable design](../WIDGETS.md).
+
+### Connect local apps and data
+
+To launch any Mac app, add **Open app** under **Buttons**, then use **Choose app** after saving. Sightbar keeps that choice on your Mac. Some readings require an integration. A chat can design the controls but cannot access your apps’ data through Sightbar.
+
+For data outside the built-in readings, **Local value** needs a separate source that writes the value. Use **Copy path** on the saved widget to [connect a producer](../WIDGETS.md#connect-a-local-value). A pasted design alone cannot supply a new live data source.
 
 ### Whisper Notes
 
 1. For a latest-note fallback, create **Sightbar Whisper Notes** in Apple Shortcuts with just [Whisper Notes](https://whispernotes.app/)’ **Get Last Transcription** action. Leave the text as output. Check the shortcut before enabling the integration because Sightbar runs it by name.
-2. Save the **Whisper Notes** starter in Studio and enable **Whisper Notes** in Integrations. Studio only shows sample text.
+2. In Studio, choose **More templates → Whisper Notes**. Save the widget and enable **Whisper Notes** in Integrations. Studio only shows sample text.
 3. Open the chevron beside **Notes** and use **Choose folder…** to select the storage folder shown in Whisper Notes. Select the folder containing `messages.json`. macOS may ask to allow access. If the library is unavailable, Sightbar tries the shortcut for one note. Choose the folder again if you move your library.
 4. Click **Notes** or press **Return** on it to copy the latest transcription and dismiss the bar. The chevron opens up to five recent notes, newest first. Click a row or use **Tab** and **Return** to copy the full transcription and close just the panel. **Refresh** reloads the list. Closing the panel clears the text from Sightbar.
 
 Sightbar skips deleted and blank notes. The local library limit is 64 MiB and the copy limit is 2 MiB per note. Widgets combining Whisper Notes with other readings or actions use the shortcut for a single preview.
 
-### Models and privacy
+### Studio privacy
 
-- **Local** uses a local Ollama installation and existing model weights. It starts a dedicated loopback process on demand with cloud disabled. It checks versioned Ollama folders in the user's Applications directory first, then standard application and Homebrew locations. No weights are downloaded. A compatible chat model with JSON support is required.
-- **ChatGPT** uses [Sign in with ChatGPT for open-source and locally hosted tools](https://developers.openai.com/siwc/token-sharing-open-source). Choose **Continue with ChatGPT**, authorize plan usage and select a model. Prompts, design instructions and the design being revised go to OpenAI. Live readings and hardware identifiers are excluded. Sign-in opens the system browser. Return to Studio after consent.
-- **Codex** uses the same Sightbar-specific authorization via the [documented app-server configuration](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server). It requires the OpenAI-signed standalone CLI. A temporary home keeps this session apart from personal projects. Shell, plugins, hooks, web search and delegation are disabled. The session is ephemeral and read-only. Sightbar never reads the CLI's stored login.
-- The Mac Keychain stores Sightbar's credentials. Local preferences include the host identifier and account labels. The account menu offers sign-out and a link to [usage and limits](https://chatgpt.com/settings/usage). Eligibility and available models vary. Requests can use plan allowance or credits. There is no API-key fallback, Claude login, hosted relay, or automatic generation on refresh. A paid or remotely hosted distribution needs its own review against the providers' current requirements.
-- Built widgets run without inference. Never include sensitive information in prompts or widget titles. The generated and imported designs share the same strict validator. No dynamic Swift, scripts, remote endpoints or arbitrary paths can be supplied in a design.
+Studio does not sign in to any assistant or contact a model. **Copy prompt** includes the supported widget format and your current draft if you have one. Review widget titles before sharing. Previews use samples. See [Privacy](../PRIVACY.md) for the clipboard and earlier sign-in behavior.
 
 ## Optional running apps
 
@@ -94,6 +131,10 @@ Choose **Sliders → Running apps** or start typing a name on the bar. The app l
 - All includes regular macOS apps and standalone third-party background utilities. System services and common helpers are filtered out. Multiple instances of the same app share one icon. Some menu-only utilities ignore reopen requests. Choose **Enable app menus…** in Settings to request Accessibility permission. No permission is needed to switch between ordinary apps.
 
 The optional floating control can cover a small part of another app’s title bar on the primary display. Move it or switch to the native icon as needed.
+
+## Updates
+
+Right-click the sunglasses and choose **Updates**. **Check for Updates** checks GitHub once. **Check GitHub daily** enables optional background checks while Sightbar runs. **Include beta releases** expands the channel. A dot on the menu bar glasses indicates a newer release. Open **Updates → View Sightbar…** to read the release notes and follow the installation instructions. The check never replaces your app.
 
 ## App widgets
 

@@ -1,0 +1,7 @@
+{
+  "title": "CPU & GPU",
+  "tint": "lavender",
+  "readings": ["cpu", "gpu"],
+  "actions": [],
+  "warnBelow": 0
+}

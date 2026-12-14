@@ -5,11 +5,11 @@
 <key>CFBundleExecutable</key><string>Sightbar</string>
 <key>CFBundleIdentifier</key><string>io.github.sightbar.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>15</string>
-<key>CFBundleShortVersionString</key><string>0.12.1</string>
+<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>0.13.0</string>
 <key>CFBundleIconFile</key><string>Sightbar</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
-<key>NSBluetoothAlwaysUsageDescription</key><string>Connect and disconnect paired headsets and other devices you choose in Sightbar.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Show connected and paired devices and manage connections you choose in Sightbar.</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>Manage paired Bluetooth devices from the Bluetooth widget.</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>

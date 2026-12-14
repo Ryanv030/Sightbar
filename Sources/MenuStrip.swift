@@ -29,12 +29,18 @@ struct MenuReading:Equatable {
         case .app(let id) where id == library.focus.id: return single(library.focus.actionTitle)
         case .app(let id) where id == library.tokens.id: return single(value(.tokens))
         case .custom(let id):
-            guard let design = library.design(id),let metric = design.readings.first else { return single(title) }
+            guard let design = library.design(id),let metric = design.readings.first else { return single("Paused") }
+            if design.pairedLoad {
+                let cpu = "CPU " + value(.cpu), gpu = "GPU " + value(.gpu)
+                return Self(widget:item,text:cpu,second:gpu,help:cpu + " · " + gpu)
+            }
+            if metric == .btConnected || metric == .btPaired { return single("BT " + value(metric)) }
+            if metric == .cpu || metric == .gpu { return single(metric.label + " " + value(metric)) }
             if design.pairedRates {
                 let down = value(.download), up = value(.upload)
                 return Self(widget:item,text:"↓ " + down,second:"↑ " + up,help:"Download " + down + " · Upload " + up)
             }
-            return single(value(metric))
+            return single(reader.value(metric,now:now,id:id).text)
         default: return single(title)
         }
     }
@@ -93,7 +99,7 @@ struct MenuReading:Equatable {
         return parts.first { $0.range.contains(x) }?.reading.widget
     }
 
-    func image(color:Bool) -> NSImage {
+    func image(color:Bool,update:Bool = false) -> NSImage {
         let size = NSSize(width:width+(color ? 4 : 0),height:color ? 22 : 20)
         let image = NSImage(size:size,flipped:false) { bounds in
             let lime = NSColor(Color.lime)
@@ -112,6 +118,10 @@ struct MenuReading:Equatable {
                 glasses = glasses?.withSymbolConfiguration(.init(paletteColors:[lime]))
             }
             glasses?.draw(in:stacked ? NSRect(x:1,y:5,width:15,height:10) : NSRect(x:1,y:4,width:20,height:12))
+            if update {
+                (color ? peach : NSColor.black).setFill()
+                NSBezierPath(ovalIn:NSRect(x:stacked ? 12 : 17,y:15,width:4,height:4)).fill()
+            }
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byTruncatingTail
             func draw(_ text:String,_ x:CGFloat,_ centerY:CGFloat,_ width:CGFloat,_ font:NSFont,counts:Bool = false) {

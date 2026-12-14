@@ -20,11 +20,12 @@ jobs:
       - name: Check project files
         run: |
           bash -n build.sh
+          bash -n release.sh
           plutil -lint Info.plist
           git diff --check "$(git hash-object -t tree /dev/null)" HEAD
       - name: Run fixture tests
         run: ./build.sh test
-      - name: Check the loopback sign-in callback
+      - name: Check the offline widget handoff
         run: ./build.sh smoke
       - name: Build the app from source
         run: ./build.sh

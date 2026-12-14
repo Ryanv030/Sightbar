@@ -8,6 +8,12 @@ The default bar samples available fan speeds through AppleSMC and reads the curr
 
 The Network widget reads macOS byte counters for Wi-Fi and Ethernet while a widget with a network reading is pinned on the active bar, displayed in the menu bar or open. It does not inspect packet contents, destinations, network names or individual apps. Studio uses sample numbers.
 
+CPU and GPU widgets sample system-wide activity and keep up to 30 recent samples in memory. The Wi-Fi widget reads signal, noise and transmit rate from the current connection through CoreWLAN. It does not scan for nearby networks, read the network name or generate test traffic.
+
+Widget Studio uses sample previews. Each saved widget has its own approval list for readings and actions. Edit it in **Access**. Older designs keep their existing permissions. This approval is separate from macOS prompts and shared integrations. Disabling a reading for one widget leaves other widgets using the same source alone.
+
+An approved **Local value** reading checks only that widget’s `value.json` under Application Support. A separate producer supplies the value. Sightbar never starts the producer, contacts a URL from the file or removes the file. **Copy path** writes the file path to the system clipboard. **Open app** stores an app identifier chosen locally and opens it only when pressed.
+
 The following sources start **off**. Use the sunglasses menu or **Sliders → Integrations** to choose them. Turning a source off unpins its widget, clears its current readings and blocks future reads. An already started read may finish in the background, but its result is discarded. Finish an in-progress send or Bluetooth change before disabling that source. A widget import, Studio preview or shortcut cannot grant access.
 
 | Source | Local input | Actions |
@@ -25,15 +31,16 @@ The following sources start **off**. Use the sunglasses menu or **Sliders → In
 ## What persists
 
 - Network monitoring saves only the date and the day’s received and sent byte totals in local preferences. Session counters stay in memory.
-- App preferences include independent menu bar and active widget pins, launcher placement and compact mode, widget designs and titles, enabled sources, shortcuts, Focus selections, app ordering, the selected bot ID, and Studio account labels and registration IDs. Focus saves the list of apps to keep visible. It discards the old list of hidden processes. Local preferences use `io.github.sightbar.app`.
+- App preferences include independent menu bar and active widget pins, launcher placement and compact mode, widget designs and titles, enabled sources, shortcuts, Focus selections, app ordering and the selected bot ID. Focus saves the list of apps to keep visible. It discards the old list of hidden processes. Local preferences use `io.github.sightbar.app`.
 - Bot drafts live in memory until cleared, submitted or the app quits. Disabling the integration keeps unsent drafts for the current session. Grok Bot can keep a draft or message once you hand it off.
-- A design export contains its title, tint, reading names, button names and warning threshold. Review titles before sharing. Exports exclude readings, account details and credentials.
-- A ChatGPT connection stores its tokens and verified account binding in the Mac Keychain. Sign out from the Studio account menu for each connected account. Sightbar stops using the session, tries to revoke it and clears access, refresh and ID tokens locally. It retains the registration, account label and host association for later sign-in. If revocation can’t be confirmed, disconnect the app in ChatGPT Settings. If Keychain cannot be updated, the app reports that separately and blocks reuse of the pending session.
+- A design export contains its title, optional icon, tint, reading names, button names and warning threshold. Local approvals and app bindings stay in preferences. **Copy prompt** puts the instructions, supported format and any current draft on your clipboard. It excludes live readings, local paths, accounts and the list of installed apps. Review any text you typed into the widget title before sharing.
+- Studio reads the clipboard only on an explicit paste. The reply box keeps its text in memory when you switch apps. Clear it with **Clear** or **Back**. A successful preview replaces the reply text with the validated design and shows sample data. Pasting never installs a widget, runs code or enables an integration.
+- Earlier previews offered a ChatGPT connection. This build leaves existing registrations and Keychain records untouched. It does not load or refresh them. Updating the app does not revoke a previous authorization. You can disconnect that authorization in ChatGPT settings.
 
 ## When data leaves your Mac
 
-Widgets do not contact a model to refresh. Optional Studio generation with **Local** starts a separate Ollama process on loopback with cloud features disabled. Install the software and model weights yourself. Sightbar does not download them.
+**Updates** checks the public Sightbar releases on api.github.com only when requested or when you turn on daily checks. GitHub receives a normal HTTPS request including your IP address. No widget contents, account credentials or installed version are sent. Sightbar stores the last check time, channel preference and any newer release tag. Viewing a release opens GitHub in your browser.
 
-**ChatGPT** and **Codex** use [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) in your browser and a loopback callback. Connecting, listing models, refreshing credentials and signing out contact OpenAI. Generating or revising sends the prompt, widget instructions and any design being revised, including its title. Live readings, transcripts, device identifiers and chat lists are excluded. Codex runs via a verified local CLI with a temporary home and read-only session. Sightbar does not use the CLI’s saved login or fall back to an API key.
+The distributed app does not include a model client or assistant sign-in. If you paste a prompt into a third-party chat, the text you share is subject to that service’s policies. Clipboard history and Universal Clipboard may also retain copied text.
 
 Third-party apps handle links, submitted messages and any network activity under their own settings and policies. Share only synthetic examples in bug reports. See [Security](SECURITY.md) for private reporting.

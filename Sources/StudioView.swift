@@ -6,157 +6,239 @@ struct StudioView:View {
     let meters:Instruments
     let close:() -> Void
     let open:(Widget) -> Void
-    @FocusState private var focus:Bool
     @FocusState private var naming:Bool
+    @FocusState private var enteringReply:Bool
     private var design:Recipe { model.design }
     private var pinned:Bool { model.editing.map { library.pinned.contains(.custom($0)) } ?? false }
-    private var name:Binding<String> {
-        Binding(get:{ design.title },set:{ model.design.title = String($0.prefix(32)); model.hasDraft = true })
-    }
-    private var help:String {
-        if !model.connected { return "Authorize plan usage for Sightbar. No API key or paid fallback." }
-        if model.provider == .local { return "Ollama runs on this Mac. Only generating or revising uses a model." }
-        return "Sends the prompt and design to OpenAI. Uses your ChatGPT plan or available credits."
-    }
 
     var body:some View {
         VStack(spacing:13) {
-            HStack(spacing:10) {
-                Image(systemName:"sparkles").foregroundStyle(Color.lime).font(.system(size:18,weight:.bold))
-                Text("Widget Studio").font(.system(size:17,weight:.bold,design:.rounded))
+            HStack(spacing:12) {
+                Image(systemName:model.awaitingReply ? "doc.on.clipboard" : "sparkles")
+                    .foregroundStyle(Color.lime).font(.system(size:19,weight:.bold))
+                Text(model.awaitingReply ? "Paste widget code" : model.designing ? "Customize widget" : "Build a custom widget")
+                    .font(.system(size:18,weight:.bold,design:.rounded)).foregroundStyle(Color.cream)
                 Spacer()
-                Button("New") { model.start(); focus = true }.disabled(model.busy)
-                Button { model.importDesign() } label: { Label("Import",systemImage:"square.and.arrow.down") }.disabled(model.busy)
-                Button { model.export(design) } label: { Label("Export",systemImage:"square.and.arrow.up") }.disabled(!design.valid || model.busy)
+                if model.awaitingReply {
+                    Button { model.copyForAgent(); enteringReply = true } label: {
+                        Label("Copy again",systemImage:"doc.on.doc")
+                    }.help("Copy the prompt again without changing the text below")
+                } else {
+                    if model.designing { Button("New") { model.start() } }
+                    Button { naming = false; model.pasteDesign() } label: {
+                        Label("Paste widget",systemImage:"doc.on.clipboard")
+                    }.help("Preview a widget already on the clipboard (⌘V)")
+                    Button { model.importDesign() } label: { Label("Import",systemImage:"square.and.arrow.down") }
+                    if model.designing {
+                        Button { model.export(design) } label: { Label("Export",systemImage:"square.and.arrow.up") }.disabled(!design.valid)
+                    }
+                }
                 Button(action:close) { Image(systemName:"xmark.circle.fill").foregroundStyle(Color.dim).font(.system(size:17)) }
                     .buttonStyle(.plain).accessibilityLabel("Close")
-            }.foregroundStyle(Color.violet)
+            }.foregroundStyle(Color.violet).frame(height:24)
             Divider()
-            HStack(alignment:.top,spacing:17) {
-                VStack(alignment:.leading,spacing:10) {
-                    providers
-                    promptView
+            // The host measures the popover once. All steps use the same bounds.
+            VStack(spacing:0) {
+                if model.awaitingReply { reply } else if model.designing { review } else { welcome }
+            }.frame(height:362)
+        }.panelNavigation().font(.system(size:12,weight:.medium))
+            .foregroundStyle(Color.cream).padding(18).frame(width:612)
+            .modifier(Rail()).preferredColorScheme(.dark)
+    }
+
+    private var welcome:some View {
+        VStack(alignment:.leading,spacing:9) {
+            Text("Mix live readings and actions, then choose your own icon and color.")
+                .font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+            VStack(alignment:.leading,spacing:9) {
+                Label("Design it with your assistant",systemImage:"bubble.left.and.bubble.right.fill")
+                    .font(.system(size:15,weight:.bold,design:.rounded))
+                Text("Copy a prompt for your favorite chat. Tell your assistant what you do on your Mac and it’ll suggest custom widgets for your routine.")
+                    .font(.system(size:13)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+                copyPrompt
+                status(defaultText:"Works in a browser. Your assistant doesn’t need access to your Mac.")
+                    .frame(height:16,alignment:.topLeading)
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(13)
+                .background(LinearGradient(colors:[Color.violet.opacity(0.15),Color.violet.opacity(0.045)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
+            Button { model.start(design:.blank); naming = true } label: {
+                HStack(spacing:9) {
+                    Image(systemName:"plus.circle.fill").font(.system(size:17))
+                    Text("Start from scratch").font(.system(size:14,weight:.bold,design:.rounded))
+                    Spacer()
+                    Image(systemName:"chevron.right").fontWeight(.semibold)
+                }.padding(.horizontal,14).frame(height:42).foregroundStyle(Color.lime)
+                    .background(Color.lime.opacity(0.09),in:RoundedRectangle(cornerRadius:12)).contentShape(Rectangle())
+            }
+            HStack {
+                Text("Mac widgets").font(.system(size:14,weight:.bold,design:.rounded))
+                Text("Sample values").font(.caption).foregroundStyle(Color.dim)
+                Spacer()
+                Menu {
+                    ForEach(Recipe.builtInExamples,id:\.title) { sample in
+                        Button { model.start(design:sample) } label: { Label(sample.title,systemImage:sample.icon) }
+                    }
                     Divider()
-                    editor.disabled(model.busy)
-                }.frame(width:307)
-                VStack(alignment:.leading,spacing:10) {
-                    preview
-                    starters.disabled(model.busy)
-                }.frame(width:286)
+                    ForEach(Recipe.optionalTemplates,id:\.design.title) { entry in
+                        Button(entry.design.title + "  ·  Requires " + entry.requires) {
+                            model.start(design:entry.design)
+                        }
+                    }
+                } label: { Text("More templates") }
+                    .panelMenu().menuStyle(.borderlessButton).fixedSize().foregroundStyle(Color.violet)
+                    .help("More examples and their requirements")
+            }
+            starters
+        }
+    }
+
+    private var copyPrompt:some View {
+        Button { naming = false; model.copyForAgent() } label: {
+            HStack(spacing:6) {
+                Label("Copy prompt",systemImage:"doc.on.doc")
+                if !model.designing { Text("⌘C").opacity(0.7).fontWeight(.medium).padding(.leading,5) }
+            }.font(.system(size:13,weight:.bold,design:.rounded))
+                .frame(maxWidth:.infinity).frame(height:35)
+                .foregroundStyle(Color.ink).background(Color.lime,in:Capsule()).contentShape(Capsule())
+        }.help("Copy the instructions and current design. No live values or local settings are included.")
+    }
+
+    private var reply:some View {
+        VStack(alignment:.leading,spacing:13) {
+            Label("Prompt copied",systemImage:"checkmark.circle.fill")
+                .foregroundStyle(Color.lime).font(.system(size:14,weight:.bold,design:.rounded))
+            Text("Send the prompt to your assistant. Once you’ve picked a widget, copy the code from its reply and paste it below.")
+                .font(.system(size:13)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+            TextEditor(text:Binding(get:{ model.replyText },set:model.updateReply))
+                .font(.system(size:12,design:.monospaced)).scrollContentBackground(.hidden)
+                .autocorrectionDisabled().accessibilityLabel("Widget code from your assistant")
+                .overlay(alignment:.topLeading) {
+                    if model.replyText.isEmpty {
+                        Text("Paste widget code here (⌘V)").padding(.leading,5)
+                            .font(.system(size:13)).foregroundStyle(Color.dim).allowsHitTesting(false)
+                    }
+                }
+                .padding(6).panelField($enteringReply).padding(6)
+                .background(.black.opacity(0.17),in:RoundedRectangle(cornerRadius:8))
+                .overlay {
+                    if model.error || !enteringReply {
+                        RoundedRectangle(cornerRadius:8)
+                            .strokeBorder(model.error ? Color.orange : Color.violet.opacity(0.5),lineWidth:1.5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(alignment:.bottomTrailing) {
+                    if model.replyText.isEmpty {
+                        Button { model.pasteDesign(); enteringReply = true } label: {
+                            Label("Paste from clipboard",systemImage:"clipboard")
+                                .padding(.horizontal,10).frame(height:26)
+                                .background(Color.violet.opacity(0.12),in:Capsule())
+                        }.foregroundStyle(Color.violet).padding(12)
+                    }
+                }
+                .onAppear { enteringReply = true }
+            HStack(spacing:14) {
+                Button { model.cancelReply() } label: { Label("Back",systemImage:"chevron.left") }
+                    .foregroundStyle(Color.violet)
+                if !model.replyText.isEmpty {
+                    Button("Clear") { model.updateReply(""); enteringReply = true }.foregroundStyle(Color.violet)
+                }
+                Spacer(minLength:0)
+                status(defaultText:"")
+                Button { model.previewReply() } label: {
+                    HStack(spacing:8) {
+                        Text("Preview widget").fontWeight(.bold)
+                        Text("⌘↩").opacity(0.7)
+                    }.padding(.horizontal,15).frame(height:34)
+                        .foregroundStyle(Color.ink).background(Color.lime,in:Capsule())
+                }.disabled(!model.canPreviewReply).fixedSize()
+            }.frame(height:39)
+        }
+    }
+
+    private func status(defaultText:String) -> some View {
+        Text(model.message ?? defaultText)
+            .foregroundStyle(model.error ? Color.orange : Color.dim)
+            .font(.system(size:11,weight:.medium)).lineLimit(3).fixedSize(horizontal:false,vertical:true)
+            .help(model.message ?? defaultText)
+    }
+
+    private var review:some View {
+        VStack(spacing:11) {
+            HStack(alignment:.top,spacing:16) {
+                VStack(alignment:.leading,spacing:11) {
+                    Text("DESIGN").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
+                    editor
+                    if design.readings.isEmpty || design.title.isEmpty {
+                        Text(design.readings.isEmpty ? "Pick a reading to start your badge." : "Name your widget to save it.")
+                            .font(.caption).foregroundStyle(Color.dim)
+                    }
+                    Spacer(minLength:0)
+                    Divider()
+                    copyPrompt
+                    status(defaultText:setupHint).frame(height:42,alignment:.topLeading)
+                }.frame(width:284,height:306,alignment:.topLeading)
+                preview.frame(width:276)
             }
             Divider()
             HStack {
                 if let previous = model.previous {
                     Button { model.revise(previous) } label: { Label("Swap versions",systemImage:"arrow.uturn.backward") }
-                        .foregroundStyle(Color.violet).disabled(model.busy)
+                        .foregroundStyle(Color.violet)
                 }
                 Spacer()
                 if !pinned {
-                    Button("Save to library") { save(pin:false) }.foregroundStyle(Color.violet)
+                    Button("Save to library") { save(pin:false) }.foregroundStyle(Color.violet).disabled(!design.valid)
                 }
                 Button { save(pin:true) } label: {
                     Label(pinned ? "Save changes" : "Add to bar",systemImage:pinned ? "checkmark" : "plus")
                         .fontWeight(.bold).padding(.horizontal,15).frame(height:33)
                         .foregroundStyle(Color.ink).background(Color.lime,in:Capsule())
-                }
-            }.disabled(model.busy || !design.valid)
-        }.panelNavigation().font(.system(size:12,weight:.medium))
-            .foregroundStyle(Color.cream).padding(18).frame(width:646)
-            .modifier(Rail()).preferredColorScheme(.dark)
-            .onAppear { focus = true }
+                }.disabled(!design.valid)
+            }
+        }
+    }
+
+    private var setupHint:String {
+        if design.usesBluetooth && !library.bluetooth.gate.enabled { return "Turn on Bluetooth in Sightbar’s Integrations to see your devices." }
+        if design.pairedLoad { return "CPU and GPU show recent usage. Some Macs don’t report GPU activity." }
+        if design.readings.contains(.wifiSignal) { return "A signal closer to zero is stronger. Tx link rate is the radio speed to your router." }
+        if design.readings.contains(.feed) { return "Local value needs another app to provide data. Save and use Copy path to connect it." }
+        if design.actions.contains(.openApp) { return "After saving, use Choose app to link the button on this Mac." }
+        if design == .blank { return "Prefer some ideas? Paste the prompt into your favorite assistant." }
+        return "Want changes? Copy the prompt into your chat. It includes this design and no live readings."
     }
 
     private func save(pin:Bool) {
-        guard let item = library.install(design,id:model.editing,pin:pin) else { return }
+        guard let grants = model.review(design,current:model.editing.flatMap(library.record)),
+              let item = library.install(design,id:model.editing,pin:pin,grants:grants) else { return }
         model.start()
         open(item)
-    }
-    private var providers:some View {
-        VStack(spacing:8) {
-            HStack(spacing:2) {
-                ForEach(StudioModel.Provider.allCases,id:\.self) { choice in
-                    let picked = model.provider == choice
-                    Button { model.choose(choice) } label: {
-                        Text(choice.rawValue).fontWeight(.bold).foregroundStyle(picked ? Color.ink : Color.dim)
-                            .frame(maxWidth:.infinity).frame(height:26)
-                            .background(picked ? Color.lime : Color.clear,in:Capsule()).contentShape(Capsule())
-                    }
-                }
-            }.padding(3).background(.black.opacity(0.22),in:Capsule())
-            HStack(spacing:8) {
-                if !model.connected {
-                    Button { model.signIn(id:model.plan.activeID) } label: {
-                        Label(model.plan.activeID == nil ? "Continue with ChatGPT" : "Connect saved account",systemImage:"person.crop.circle")
-                    }
-                } else if model.models.isEmpty {
-                    Button { model.load() } label: { Label(model.provider == .local ? "Load Ollama models" : "Load models",systemImage:"cpu") }
-                } else {
-                    Menu {
-                        ForEach(model.models) { option in Button(option.label) { model.model = option.id } }
-                        Divider()
-                        Button("Reload models") { model.load() }
-                    } label: {
-                        Text(model.models.first(where:{ $0.id == model.model })?.label ?? "Model").lineLimit(1).truncationMode(.middle)
-                    }.panelMenu().menuStyle(.borderlessButton).fixedSize(horizontal:false,vertical:true)
-                }
-                Spacer(minLength:0)
-                if model.provider != .local {
-                    Menu {
-                        if let label = model.plan.label {
-                            Text(label)
-                            Button("Reconnect") { model.signIn(id:model.plan.activeID,renew:true) }
-                            Button("Sign out") { model.signOut() }
-                        }
-                        ForEach(model.plan.accounts.keys.sorted(),id:\.self) { id in
-                            Button(model.plan.accounts[id] ?? "Account") { model.signIn(id:id) }
-                        }
-                        Button("Add account") { model.signIn(id:nil) }
-                        Divider()
-                        Link("Usage and limits",destination:URL(string:"https://chatgpt.com/settings/usage")!)
-                    } label: { Text(model.plan.label ?? "Account").lineLimit(1).truncationMode(.middle) }
-                    .panelMenu().menuStyle(.borderlessButton).frame(maxWidth:116)
-                } else {
-                    Image(systemName:"lock.shield.fill").help("Loopback only • Ollama cloud disabled")
-                }
-            }.font(.system(size:11,weight:.semibold)).foregroundStyle(Color.violet).frame(height:19)
-        }.disabled(model.busy)
-    }
-    private var promptView:some View {
-        VStack(alignment:.leading,spacing:6) {
-            VStack(alignment:.leading,spacing:5) {
-                TextField(model.hasDraft ? "What should change?" : "Describe a widget…",text:$model.prompt,axis:.vertical)
-                    .lineLimit(3...3).font(.system(size:14)).textFieldStyle(.plain).panelField($focus).disabled(model.busy)
-                HStack {
-                    if model.busy { ProgressView().controlSize(.small) }
-                    if model.prompt.count > 1800 { Text("1,800 characters max").foregroundStyle(.orange) }
-                    Spacer()
-                    if model.busy { Button("Cancel") { model.cancel() }.frame(height:26) }
-                    else {
-                        Button { model.generate() } label: {
-                            Label(model.hasDraft ? "Revise" : "Generate",systemImage:"sparkles")
-                                .padding(.horizontal,11).frame(height:26).foregroundStyle(Color.ink).background(Color.violet,in:Capsule())
-                        }.disabled(!model.connected || model.prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || model.prompt.count > 1800)
-                    }
-                }
-            }.padding(10).background(.white.opacity(0.055),in:RoundedRectangle(cornerRadius:12))
-                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.violet.opacity(focus ? 0.7 : 0.2)))
-            Text(model.message ?? help).font(.system(size:11)).foregroundStyle(model.error ? Color.orange : Color.dim)
-                .lineLimit(3).frame(height:40,alignment:.topLeading).help(model.message ?? help)
-        }
     }
     private func badgeLabel(_ metric:Recipe.Reading) -> String {
         var choice = design
         choice.readings = [metric] + design.readings.filter { $0 != metric }
+        if choice.pairedLoad { return "CPU + GPU" }
         return choice.pairedRates ? "Download + upload" : metric.label
     }
 
     private var editor:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                TextField("Widget name",text:name).panelField($naming).textFieldStyle(.plain).padding(.horizontal,8).frame(height:27)
+                Menu {
+                    Button("Automatic") { model.design.symbol = nil }
+                    Divider()
+                    ForEach(Recipe.symbols,id:\.self) { icon in
+                        Button { model.design.symbol = icon } label: {
+                            Label(icon.split(separator:".").first.map { $0.capitalized } ?? icon,systemImage:icon)
+                        }
+                    }
+                } label: { Image(systemName:design.icon).foregroundStyle(design.tint.color) }
+                    .panelMenu().menuStyle(.borderlessButton).frame(width:37)
+                    .accessibilityLabel("Badge icon").help("Choose a badge icon")
+                TextField("Widget name",text:Binding(get:{ design.title },set:{ model.design.title = String($0.prefix(32)) })).panelField($naming).textFieldStyle(.plain).padding(.horizontal,8).frame(height:27)
                     .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:7))
                 ForEach(Recipe.Tint.allCases,id:\.self) { tint in
-                    Button { model.design.tint = tint; model.hasDraft = true } label: {
+                    Button { model.design.tint = tint } label: {
                         Circle().fill(tint.color).frame(width:17,height:17)
                             .overlay { if tint == design.tint { Image(systemName:"checkmark").font(.system(size:10,weight:.black)).foregroundStyle(Color.ink) } }
                     }.help(tint.rawValue).accessibilityLabel(tint.rawValue)
@@ -171,7 +253,6 @@ struct StudioView:View {
                                 model.design.readings.removeAll { $0 == reading }
                                 if reading == .whisper { model.design.actions.removeAll { $0 == .copyNote } }
                             } else { model.design.readings.append(reading) }
-                            model.hasDraft = true
                         } label: { Label(reading.label,systemImage:picked ? "checkmark" : reading.symbol) }
                         .disabled(picked ? design.readings.count == 1 : design.readings.count == 4)
                     }
@@ -186,7 +267,6 @@ struct StudioView:View {
                                 if needsNote { model.design.readings.append(.whisper) }
                                 model.design.actions.append(action)
                             }
-                            model.hasDraft = true
                         } label: { Label(action.label,systemImage:picked ? "checkmark" : action.symbol) }
                         .disabled(!picked && (design.actions.count == 3 || (needsNote && design.readings.count == 4)))
                     }
@@ -199,27 +279,27 @@ struct StudioView:View {
                         Button(badgeLabel(metric)) {
                             model.design.readings.removeAll { $0 == metric }
                             model.design.readings.insert(metric,at:0)
-                            model.hasDraft = true
                         }
                     }
                 } label: { Text(design.readings.first.map(badgeLabel) ?? "Choose") }.panelMenu().menuStyle(.borderlessButton).disabled(design.readings.isEmpty)
             }
-            HStack {
-                Text("Warn below").foregroundStyle(Color.dim)
-                Slider(value:Binding(get:{ Double(design.warnBelow) },set:{ model.design.warnBelow = Int($0); model.hasDraft = true }),in:0...100,step:1).tint(design.tint.color)
-                    .panelSlider { delta in
-                        model.design.warnBelow = min(100,max(0,model.design.warnBelow + delta))
-                        model.hasDraft = true
-                    }
-                Text(design.warnBelow == 0 ? "Off" : "\(design.warnBelow)%").frame(width:36).monospacedDigit()
-            }.help("Turns percentage readings red below this value")
+            if design.supportsWarnings || design.warnBelow != 0 {
+                HStack {
+                    Text("Warn below").foregroundStyle(Color.dim)
+                    Slider(value:Binding(get:{ Double(design.warnBelow) },set:{ model.design.warnBelow = Int($0) }),in:0...100,step:1).tint(design.tint.color)
+                        .panelSlider { delta in
+                            model.design.warnBelow = min(100,max(0,model.design.warnBelow + delta))
+                        }
+                    Text(design.warnBelow == 0 ? "Off" : "\(design.warnBelow)%").frame(width:36).monospacedDigit()
+                }.help("Turns percentage readings red below this value")
+            }
         }
     }
     private var preview:some View {
         VStack(spacing:7) {
             HStack(spacing:6) {
                 Circle().fill(Color.lime).frame(width:6,height:6)
-                Text(design.usesNetwork || design.readings.contains(.whisper) ? "SAMPLE PREVIEW" : "LIVE PREVIEW").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
+                Text("SAMPLE PREVIEW").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
                 Spacer()
                 Image(systemName:"sunglasses.fill").foregroundStyle(Color.lime)
             }
@@ -227,7 +307,7 @@ struct StudioView:View {
                 Spacer()
                 Image(systemName:"square.grid.2x2").font(.system(size:30)).foregroundStyle(Color.violet)
                 Text("What should the bar show?").fontWeight(.bold)
-                Text("Describe a widget, pick a starter below, or choose a reading to begin.")
+                Text("Pick a reading to preview your custom badge and panel.")
                     .foregroundStyle(Color.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 Spacer()
             } else {
@@ -238,20 +318,21 @@ struct StudioView:View {
                 }.padding(9).modifier(Rail())
             }
             Spacer(minLength:0)
-        }.padding(11).frame(height:315)
+        }.padding(11).frame(height:306)
             .background(LinearGradient(colors:[design.tint.color.opacity(0.13),.black.opacity(0.25)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:14))
     }
     private var starters:some View {
-        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:6) {
-            ForEach(Recipe.starters,id:\.title) { sample in
-                Button { model.start(design:sample); focus = true } label: {
-                    HStack(spacing:5) {
-                        Image(systemName:sample.readings[0].symbol).foregroundStyle(sample.tint.color)
-                        Text(sample.title).font(.system(size:11,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                        Spacer(minLength:0)
-                    }.padding(.horizontal,9).frame(height:28)
-                        .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
-                }
+        HStack(spacing:8) {
+            ForEach(Recipe.macTemplates,id:\.title) { sample in
+                Button { model.start(design:sample) } label: {
+                    VStack(spacing:7) {
+                        Text(sample.title).fontWeight(.bold).foregroundStyle(sample.tint.color)
+                        RecipeContent(sample,badge:true,meters:meters,library:library,preview:true)
+                            .frame(height:32)
+                    }.frame(maxWidth:.infinity).frame(height:78)
+                        .background(sample.tint.color.opacity(0.085),in:RoundedRectangle(cornerRadius:12))
+                        .contentShape(Rectangle())
+                }.help("Customize " + sample.title + " · Sample values")
             }
         }
     }
@@ -259,50 +340,111 @@ struct StudioView:View {
 
 struct CustomPanel:View {
     let id:UUID
-    let design:Recipe
+    let original:Recipe
     @ObservedObject var meters:Instruments
     @ObservedObject var library:WidgetLibrary
     @ObservedObject var studio:StudioModel
     let open:(Widget)->Void
     let close:()->Void
     @State private var confirming = false
+    @State private var feedMessage:String?
+    private func copyPath() {
+        let file = WidgetFeed.file(id)
+        do {
+            try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+            NSPasteboard.general.clearContents()
+            feedMessage = NSPasteboard.general.setString(file.path,forType:.string) ? "Path copied" : "Copy failed"
+        } catch { feedMessage = "Check folder permissions" }
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            WidgetTitle(title:design.title,symbol:design.readings.first?.symbol ?? "sparkles",close:close)
-            if design.isNotes && library.notes.enabled {
-                RecentNotes(notes:library.notes,tint:design.tint.color,close:close,chooseFolder:{
-                    studio.fileDialog = true
-                    defer { studio.fileDialog = false }
-                    library.notes.chooseFolder()
-                })
+            WidgetTitle(title:original.title,symbol:original.icon,close:close)
+            if let design = library.design(id) {
+                content(design)
             } else {
-                RecipeContent(design,meters:meters,library:library,open:open,close:close)
-            }
-            if design.usesNetwork {
-                NetworkSummary(meter:library.network,design:design)
-            }
-            if design.readings.contains(.codex) || design.readings.contains(.reset) {
-                Text("Codex window • " + (library.tokens.totals?.limits.filter { $0.provider == "openai" }.min(by:{ $0.end < $1.end })?.label ?? "Unavailable") + " in Token Meter. A dot marks a stale reading.")
-                    .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
-            }
-            if design.actions.contains(.focus) || design.actions.contains(.mute) {
-                Text((design.actions.contains(.focus) ? library.focus.message : nil) ?? (meters.soundError ? "Output can’t be muted." : ""))
-                    .font(.caption).lineLimit(1).foregroundStyle(Color.dim).frame(height:14)
+                Label("Paused. Choose Access to enable readings.",systemImage:"lock.fill").foregroundStyle(Color.dim)
             }
             Divider()
-            HStack {
-                if confirming {
-                    Button("Remove widget") { library.remove(id); open(.organize) }.foregroundStyle(.orange)
-                    Spacer()
-                    Button("Cancel") { confirming = false }
-                } else {
-                    Button { studio.start(id,design:design); open(.studio) } label: { Label("Edit",systemImage:"slider.horizontal.3") }
-                    Spacer()
-                    Button { studio.export(design) } label: { Label("Export",systemImage:"square.and.arrow.up") }
-                    Spacer()
-                    Button { confirming = true } label: { Image(systemName:"trash") }.accessibilityLabel("Remove widget")
-                }
-            }.foregroundStyle(Color.violet).disabled(studio.busy)
+            footer
         }.widgetCard()
+            .task(id:feedMessage) {
+                guard feedMessage != nil else { return }
+                do { try await Task.sleep(for:.seconds(3)); feedMessage = nil } catch {}
+            }
+    }
+    @ViewBuilder private func content(_ design:Recipe) -> some View {
+        if design.isNotes && original.isNotes && library.notes.enabled {
+            RecentNotes(notes:library.notes,tint:design.tint.color,close:close,chooseFolder:{
+                studio.fileDialog = true
+                defer { studio.fileDialog = false }
+                library.notes.chooseFolder()
+            })
+        } else {
+            RecipeContent(design,id:id,meters:meters,library:library,open:open,close:close)
+        }
+        if design.pairedLoad {
+            Text("Recent usage · The latest sample is on the right. A dash means the reading is unavailable.")
+                .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
+        }
+        if design.readings.contains(where:\.isWiFi) {
+            Text("Signal closer to zero is stronger. A larger signal-to-noise gap is better. Tx is the link to your router, not an internet speed test.")
+                .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
+        }
+        if design.usesBluetooth && !library.bluetooth.gate.enabled {
+            Button("Enable Bluetooth in Integrations") { open(.integrations) }.foregroundStyle(Color.violet)
+        }
+        if design.usesNetwork {
+            NetworkSummary(meter:library.network,design:design)
+        }
+        if design.readings.contains(.codex) || design.readings.contains(.reset) {
+            Text("Codex window • " + (library.tokens.totals?.limits.filter { $0.provider == "openai" }.min(by:{ $0.end < $1.end })?.label ?? "Unavailable") + " in Token Meter. A dot marks a stale reading.")
+                .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
+        }
+        if design.actions.contains(.focus) || design.actions.contains(.mute) {
+            Text((design.actions.contains(.focus) ? library.focus.message : nil) ?? (design.actions.contains(.mute) && meters.soundError ? "Output can’t be muted." : ""))
+                .font(.caption).lineLimit(1).foregroundStyle(Color.dim).frame(height:14)
+        }
+        if design.readings.contains(.feed) {
+            HStack {
+                if let feedMessage { Text(feedMessage) }
+                else if let feed = library.feeds[id] {
+                    Text("Updated \(feed.modified,style:.relative) ago")
+                } else { Text("Your source writes value.json here") }
+                Spacer()
+                Button("Copy path") { copyPath() }.foregroundStyle(Color.violet)
+            }.font(.caption).foregroundStyle(Color.dim).lineLimit(1)
+        }
+        if design.actions.contains(.openApp) {
+            HStack {
+                Text(library.binding(id).flatMap(WidgetLink.application)?.deletingPathExtension().lastPathComponent ?? "No app linked")
+                    .lineLimit(1).foregroundStyle(Color.dim)
+                Spacer()
+                Button("Choose app…") {
+                    if let app = studio.pickApplication() { library.bind(app,to:id) }
+                }.foregroundStyle(Color.violet)
+            }
+        }
+    }
+    private var footer:some View {
+        HStack {
+            if confirming {
+                Button("Remove widget") { library.remove(id); open(.organize) }.foregroundStyle(.orange)
+                Spacer()
+                Button("Cancel") { confirming = false }
+            } else {
+                Button { studio.start(id,design:original); open(.studio) } label: { Label("Edit",systemImage:"slider.horizontal.3") }
+                Spacer()
+                Button {
+                    if let grants = studio.review(original,current:library.record(id)) {
+                        library.install(original,id:id,pin:false,grants:grants)
+                        open(.custom(id))
+                    }
+                } label: { Label("Access",systemImage:"hand.raised") }
+                Spacer()
+                Button { studio.export(original) } label: { Label("Export",systemImage:"square.and.arrow.up") }
+                Spacer()
+                Button { confirming = true } label: { Image(systemName:"trash") }.accessibilityLabel("Remove widget")
+            }
+        }.foregroundStyle(Color.violet)
     }
 }

@@ -20,6 +20,11 @@ struct Headset: Identifiable, Equatable, Sendable {
 struct BluetoothReport: Sendable {
     let powered: Bool
     let devices: [Headset]
+    var connectedCount:Int { devices.filter(\.connected).count }
+    var deviceSummary:String {
+        guard powered else { return "BT off" }
+        return connectedCount == 1 ? "1 device" : "\(connectedCount) devices"
+    }
     var preferred:Headset? { devices.first(where:{ $0.airPods }) ?? devices.first(where:{ $0.audio }) }
     static func parse(_ data:Data) -> Self? {
         guard let root = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
@@ -78,15 +83,7 @@ struct BluetoothReport: Sendable {
     @Published private(set) var scanning = false
     @Published var shortcut = "⌃⌥A"
     private var changedAt = Date.distantPast
-    var summary:String {
-        guard let report else { return "Bluetooth" }
-        if !report.powered { return "BT off" }
-        if let device = report.preferred {
-            if device.connected,let battery = device.battery { return "\(battery)%" }
-            return device.airPods ? "AirPods" : "Audio"
-        }
-        return "Bluetooth"
-    }
+    var summary:String { report?.deviceSummary ?? "Bluetooth" }
     func refresh() {
         guard let grant = gate.grant else { return }
         guard !scanning, !busy, Date().timeIntervalSince(changedAt) > 2 else { return }
@@ -148,8 +145,8 @@ private struct BluetoothBadge: View {
     @ObservedObject var source:BluetoothWidget
     var body: some View {
         HStack(spacing:6) {
-            Image(systemName:source.report?.preferred?.airPods == true ? "airpodspro" : "headphones")
-                .foregroundStyle(source.report?.preferred?.connected == true ? Color.lime : Color.violet)
+            Image(systemName:"dot.radiowaves.left.and.right")
+                .foregroundStyle((source.report?.connectedCount ?? 0) > 0 ? Color.lime : Color.violet)
             Text(source.summary).lineLimit(1).minimumScaleFactor(0.85)
             Image(systemName:"chevron.down").font(.system(size:10,weight:.bold)).foregroundStyle(Color.dim)
         }.font(.system(size:13,weight:.bold,design:.rounded))
@@ -161,9 +158,9 @@ private struct BluetoothPanel: View {
     @State private var confirm = false
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            WidgetTitle(title:"Bluetooth",symbol:"headphones",close:close)
+            WidgetTitle(title:"Bluetooth",symbol:"dot.radiowaves.left.and.right",close:close)
             HStack {
-                Text(source.report.map { $0.powered ? "Bluetooth on" : "Bluetooth off" } ?? "Checking Bluetooth…").foregroundStyle(Color.dim)
+                Text(source.report.map { $0.powered ? "\($0.connectedCount) connected · \($0.devices.count) paired" : "Bluetooth off" } ?? "Checking Bluetooth…").foregroundStyle(Color.dim)
                 Spacer()
                 if let report = source.report, BluetoothWidget.radioSetter != nil {
                     Button(confirm ? "Confirm off" : report.powered ? "Turn off" : "Turn on") {
@@ -178,7 +175,7 @@ private struct BluetoothPanel: View {
                     if let report = source.report, report.devices.isEmpty {
                         Text(report.powered ? "Pair a device in Bluetooth Settings." : "Turn Bluetooth on to see devices.").foregroundStyle(Color.dim).padding(.vertical)
                     }
-                    ForEach(source.report?.devices ?? []) { device in
+                    ForEach((source.report?.devices ?? []).sorted { $0.connected && !$1.connected }) { device in
                         HStack(spacing:8) {
                             Image(systemName:device.airPods ? "airpodspro" : device.audio ? "headphones" : "dot.radiowaves.left.and.right")
                                 .font(.system(size:18)).frame(width:24).foregroundStyle(device.connected ? Color.lime : Color.violet)
@@ -196,7 +193,7 @@ private struct BluetoothPanel: View {
                     }
                 }
             }.frame(height:179)
-            Text(confirm ? "Turning off Bluetooth disconnects all devices, including keyboards and mice." : source.message ?? "Open headphones quickly with " + source.shortcut)
+            Text(confirm ? "Turning off Bluetooth disconnects all devices, including keyboards and mice." : source.message ?? "Bluetooth shortcut · " + source.shortcut)
                 .font(.caption).foregroundStyle(confirm ? Color.orange : Color.dim).frame(height:30)
             Divider()
             HStack {

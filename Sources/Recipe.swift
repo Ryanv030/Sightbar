@@ -12,11 +12,21 @@ struct StudioError: LocalizedError {
 struct Recipe: Codable,Equatable {
     enum Reading:String,Codable,CaseIterable {
         case battery, storage, uptime, clock, date, fans, volume, airpods, tokens, week, codex, reset, focus, working, attention, done, whisper
-        case dataToday, download, upload, session
+        case dataToday, download, upload, session, feed
+        case cpu, gpu, wifiSignal, wifiNoise, wifiSNR, wifiRate, btConnected, btPaired
         var isNetwork:Bool { [.dataToday,.download,.upload,.session].contains(self) }
         var isTower:Bool { self == .working || self == .attention || self == .done }
         var label:String {
             switch self {
+            case .cpu: return "CPU"
+            case .gpu: return "GPU"
+            case .wifiSignal: return "Signal (RSSI)"
+            case .wifiNoise: return "Noise"
+            case .wifiSNR: return "Signal-to-noise"
+            case .wifiRate: return "Tx link rate"
+            case .btConnected: return "Connected"
+            case .btPaired: return "Paired devices"
+            case .feed: return "Local value"
             case .dataToday: return "Mac data today"
             case .download: return "Download"
             case .upload: return "Upload"
@@ -38,6 +48,15 @@ struct Recipe: Codable,Equatable {
         }
         var symbol:String {
             switch self {
+            case .cpu: return "cpu"
+            case .gpu: return "memorychip"
+            case .wifiSignal: return "wifi"
+            case .wifiNoise: return "waveform"
+            case .wifiSNR: return "chart.bar.fill"
+            case .wifiRate: return "arrow.up.right"
+            case .btConnected: return "dot.radiowaves.left.and.right"
+            case .btPaired: return "keyboard"
+            case .feed: return "tray.and.arrow.down.fill"
             case .dataToday: return "arrow.up.arrow.down"
             case .download: return "arrow.down.circle.fill"
             case .upload: return "arrow.up.circle.fill"
@@ -62,9 +81,10 @@ struct Recipe: Codable,Equatable {
         }
     }
     enum Action:String,Codable,CaseIterable {
-        case focus, mute, bluetooth, fans, volume, tokens, grok, tower, copyNote
+        case focus, mute, bluetooth, fans, volume, tokens, grok, tower, copyNote, openApp
         var label:String {
             switch self {
+            case .openApp: return "Open app"
             case .copyNote: return "Copy note"
             case .focus: return "Focus"
             case .mute: return "Toggle mute"
@@ -79,9 +99,10 @@ struct Recipe: Codable,Equatable {
         var symbol:String {
             switch self {
             case .focus: return "moon.fill"
+            case .openApp: return "arrow.up.forward.app"
             case .copyNote: return "doc.on.doc"
             case .mute: return "speaker.slash.fill"
-            case .bluetooth: return "headphones"
+            case .bluetooth: return "dot.radiowaves.left.and.right"
             case .fans: return "fanblades.fill"
             case .volume: return "speaker.wave.2.fill"
             case .tokens: return "chart.bar.fill"
@@ -97,7 +118,7 @@ struct Recipe: Codable,Equatable {
             case .tokens: return .app(Integration.tokens.rawValue)
             case .tower: return .app(TowerActivity.bundleID)
             case .grok: return .app(Integration.grok.rawValue)
-            case .focus,.mute,.copyNote: return nil
+            case .focus,.mute,.copyNote,.openApp: return nil
             }
         }
     }
@@ -118,27 +139,48 @@ struct Recipe: Codable,Equatable {
     var readings:[Reading]
     var actions:[Action]
     var warnBelow:Int
+    var symbol:String? = nil
+
+    static let symbols = ["star.fill","heart.fill","bolt.fill","moon.fill","flame.fill","bell.fill",
+                          "envelope.fill","bubble.left.fill","tray.fill","music.note","headphones","gamecontroller.fill",
+                          "checkmark.circle.fill","calendar","timer","chart.bar.fill","dollarsign.circle.fill",
+                          "cloud.fill","globe","terminal.fill","hammer.fill","shippingbox.fill","house.fill","pawprint.fill"]
+    var icon:String { symbol ?? readings.first?.symbol ?? "sparkles" }
 
     static let blank = Recipe(title:"",tint:.lime,readings:[],actions:[],warnBelow:0)
     var isNotes:Bool { readings == [.whisper] && actions == [.copyNote] }
     static let whisper = Recipe(title:"Whisper Notes",tint:.lavender,readings:[.whisper],actions:[.copyNote],warnBelow:0)
     static let network = Recipe(title:"Network",tint:.lime,readings:[.dataToday,.download,.upload,.session],actions:[],warnBelow:0)
+    static let bluetooth = Recipe(title:"Bluetooth",tint:.sky,readings:[.btConnected,.btPaired],actions:[.bluetooth],warnBelow:0)
+    static let processors = Recipe(title:"CPU & GPU",tint:.lavender,readings:[.cpu,.gpu],actions:[],warnBelow:0)
+    static let wifi = Recipe(title:"Wi-Fi",tint:.peach,readings:[.wifiSignal,.wifiNoise,.wifiSNR,.wifiRate],actions:[],warnBelow:0)
+    static let macTemplates:[Recipe] = [.network,.bluetooth,.processors,.wifi]
+    var pairedLoad:Bool { readings == [.cpu,.gpu] }
+    var usesBluetooth:Bool { readings.contains(where:\.isBluetooth) }
     // Existing Network starters keep their daily total as the first panel row.
     var pairedRates:Bool {
         readings.first == .dataToday && readings.allSatisfy(\.isNetwork) &&
         readings.contains(.download) && readings.contains(.upload)
     }
+    var supportsWarnings:Bool { readings.contains { $0 == .battery || $0 == .airpods || $0 == .codex } }
     var usesNetwork:Bool { readings.contains(where: { $0.isNetwork }) }
-    static let starters:[Recipe] = [
-        .init(title:"AirPods & Volume",tint:.lime,readings:[.airpods,.volume],actions:[.bluetooth,.mute],warnBelow:20),
-        .init(title:"Deep work",tint:.lavender,readings:[.focus,.clock,.tokens],actions:[.focus,.mute,.grok],warnBelow:0),
-        .init(title:"Budget",tint:.lime,readings:[.codex,.reset,.tokens,.week],actions:[.tokens],warnBelow:15),
-        .init(title:"Vitals",tint:.peach,readings:[.fans,.battery,.storage,.uptime],actions:[.fans,.volume],warnBelow:15),
-        whisper, network
+    static let deskClock = Recipe(title:"Desk clock",tint:.lavender,readings:[.clock,.date],actions:[],warnBelow:0)
+    static let builtInExamples:[Recipe] = [
+        deskClock,
+        .init(title:"Mac status",tint:.peach,readings:[.storage,.uptime],actions:[],warnBelow:0),
     ]
+    static let optionalTemplates:[(design:Recipe,requires:String)] = [
+        (.init(title:"AirPods & Volume",tint:.lime,readings:[.airpods,.volume],actions:[.bluetooth,.mute],warnBelow:20),"AirPods and Bluetooth"),
+        (.init(title:"Deep work",tint:.lavender,readings:[.focus,.clock,.tokens],actions:[.focus,.mute,.grok],warnBelow:0),"Token Meter and Grok Bot"),
+        (.init(title:"Budget",tint:.lime,readings:[.codex,.reset,.tokens,.week],actions:[.tokens],warnBelow:15),"Token Meter with Codex usage"),
+        (.init(title:"Vitals",tint:.peach,readings:[.fans,.battery,.storage,.uptime],actions:[.fans,.volume],warnBelow:15),"a Mac with fans and a battery"),
+        (whisper,"Whisper Notes app")
+    ]
+    static let starters = builtInExamples + macTemplates + optionalTemplates.map(\.design)
     var valid:Bool {
         title == title.trimmingCharacters(in:.whitespacesAndNewlines) && (1...32).contains(title.count)
         && !title.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        && (symbol.map(Self.symbols.contains) ?? true)
         && (1...4).contains(readings.count) && Set(readings).count == readings.count
         && (!actions.contains(.copyNote) || readings.contains(.whisper))
         && actions.count <= 3 && Set(actions).count == actions.count && (0...100).contains(warnBelow)
@@ -149,51 +191,78 @@ struct Recipe: Codable,Equatable {
         return (try? encoder.encode(self)) ?? Data()
     }
     static func parse(_ data:Data) throws -> Self {
-        guard data.count <= 8192, let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
-              Set(obj.keys) == ["title","tint","readings","actions","warnBelow"],
-              let recipe = try? JSONDecoder().decode(Self.self,from:data),recipe.valid else {
-            throw StudioError("That design doesn’t fit this version. Try up to four readings and three controls.")
+        guard data.count <= 8192, let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+            throw StudioError("Use one JSON object of at most 8 KB.")
+        }
+        let required:Set<String> = ["title","tint","readings","actions","warnBelow"]
+        guard Set(obj.keys).subtracting(["symbol"]) == required else {
+            throw StudioError("Use title, tint, readings, actions, warnBelow and optionally symbol. No other fields are allowed.")
+        }
+        if let icon = obj["symbol"], !symbols.contains(icon as? String ?? "") {
+            throw StudioError("Unsupported symbol. Choose one from the icon menu or omit symbol.")
+        }
+        if let readings = obj["readings"] as? [String], readings.contains(where:{ Reading(rawValue:$0) == nil }) {
+            throw StudioError("Unknown reading. Use a supported ID or feed for data from your own local source.")
+        }
+        if let actions = obj["actions"] as? [String], actions.contains(where:{ Action(rawValue:$0) == nil }) {
+            throw StudioError("Unknown button. Use a supported ID or openApp for a locally chosen app.")
+        }
+        guard let recipe = try? JSONDecoder().decode(Self.self,from:data),recipe.valid else {
+            throw StudioError("Invalid widget. Check the name, icon, tint, 1–4 readings, 0–3 buttons and 0–100 warning. Use Copy prompt for the supported IDs.")
         }
         return recipe
     }
+    // Chat clients may copy a code block or the whole message. Accept one
+    // unambiguous block and always pass its contents through the import validator.
     static func generated(_ text:String) throws -> Self {
-        var cleaned = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        if cleaned.hasPrefix("```"),cleaned.hasSuffix("```") {
-            cleaned = cleaned.components(separatedBy:"\n").dropFirst().dropLast().joined(separator:"\n")
+        guard text.utf8.count <= 16384 else { throw StudioError("Copy only the widget code. Designs must fit in 8 KB.") }
+        var body = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !body.hasPrefix("{") {
+            let parts = body.components(separatedBy:"```")
+            guard parts.count == 3, !parts[0].contains("{"), !parts[2].contains("{"),
+                  let line = parts[1].firstIndex(where:\.isNewline),
+                  ["","json"].contains(parts[1][..<line].trimmingCharacters(in:.whitespaces).lowercased()) else {
+                throw StudioError("Paste just one widget code block from your assistant’s reply.")
+            }
+            body = parts[1][line...].trimmingCharacters(in:.whitespacesAndNewlines)
         }
-        if cleaned.trimmingCharacters(in:.whitespacesAndNewlines) == "null" {
-            throw StudioError("Studio can only use the sources in Readings and Buttons. This request needs a new integration. No changes made.")
-        }
-        return try parse(Data(cleaned.utf8))
+        return try parse(Data(body.utf8))
     }
-    static var instruction:String {
+    static var format:String {
         """
-        Design a Sightbar macOS widget. Return ONLY a JSON object with exactly five fields:
-        title (1 to 32 characters), tint (one of \(Tint.allCases.map(\.rawValue))),
-        readings (1 to 4 distinct ids, first is the menu badge), actions (0 to 3 distinct ids),
-        warnBelow (integer 0 to 100 for red warning below percentage, 0 disables).
-        Available readings: \(Reading.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
-        Available actions: \(Action.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
+        Use these five required fields:
+        title (1 to 32 characters, no surrounding whitespace or control characters), tint (one of \(Tint.allCases.map(\.rawValue))),
+        readings (an array of 1 to 4 distinct IDs), actions (an array of 0 to 3 distinct IDs),
+        warnBelow (integer 0 to 100 for a red warning on percentages, only for battery, airpods and codex. Use 0 to disable and for all other readings, including storage in bytes).
+        Optional field symbol is a badge icon, omit for automatic. Choose only from \(symbols).
+        The focus reading shows whether Sightbar has hidden other apps. The focus action hides
+        apps outside the user’s keep list. It cannot silence notifications or change macOS Focus.
+        Volume and mute control the Mac’s audio output. They cannot mute a microphone or change a call.
+        bluetooth, fans, volume, tokens, grok and tower buttons open the matching Sightbar panels.
+        openApp launches one app chosen on the Mac after saving. feed displays a separate local source’s value.
+        Supported reading IDs (reference only): \(Reading.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
+        Supported button IDs (reference only): \(Action.allCases.map { $0.rawValue + "=" + $0.label }.joined(separator:", ")).
         Mac network readings: dataToday counts bytes sent and received today while monitoring, session counts
         both since the last start or reset, download and upload are current speeds in Mbps or Kbps.
-        The Network starter [dataToday,download,upload,session] shows both transfer rates in the badge.
-        For Whisper Notes (also "Whipsr Notes" or "WhisperNotes"), whisper previews the latest transcription
+        The Network combination ["dataToday","download","upload","session"] shows both transfer rates in the badge.
+        cpu and gpu are percent busy, not battery percentages. ["cpu","gpu"] shows both in the badge.
+        gpu needs driver support. wifiSignal and wifiNoise show RSSI and noise in dBm, wifiSNR is their difference in dB,
+        and wifiRate is the Wi-Fi transmit link rate in Mbps, not internet throughput. These need a Wi-Fi link.
+        btConnected and btPaired count Bluetooth devices of any type. The bluetooth button opens device controls.
+        Bluetooth readings and controls need the Bluetooth integration. Do not assume a particular accessory.
+        For Whisper Notes, whisper previews the latest transcription
         and copyNote copies its entire text. Always include whisper with copyNote. With just whisper and copyNote the panel offers up to five recent notes.
-        Example for previewing and copying the latest Whisper Notes note: \(String(decoding:Recipe.whisper.json,as:UTF8.self))
-        All actions require a click. No code, markdown, outside sources or invented controls.
-        Start fresh when asked for a new widget. For revisions keep unchanged fields.
-        If the primary request cannot be met with these capabilities return only null.
+        Use this JSON shape with your own combination. \(String(decoding:Recipe.deskClock.json,as:UTF8.self))
+        Buttons require user interaction. No extra fields, scripts, file paths, URLs or permission grants.
         """
-    }
-    static func prompt(_ request:String,previous:Recipe?) -> String {
-        let context = previous.map { "Revise this design: " + String(decoding:$0.json,as:UTF8.self) } ?? "Create a new widget."
-        return context + "\nRequest: " + request
     }
 }
 
 struct SavedWidget:Identifiable,Codable,Equatable {
     let id:UUID
     var design:Recipe
+    var grants:Set<String>? = nil
+    var appID:String? = nil
 }
 
 struct ReadingValue {
@@ -209,15 +278,25 @@ struct ReadingValue {
 @MainActor struct Readings {
     let meters: Instruments
     let library:WidgetLibrary
-    func value(_ kind:Recipe.Reading,now:Date,sampleNetwork:Bool = false) -> ReadingValue {
+    func value(_ kind:Recipe.Reading,now:Date,id:UUID? = nil,preview:Bool = false) -> ReadingValue {
+        if preview { return kind.sample }
         let tokens = library.tokens
         switch kind {
+        case .cpu,.gpu,.wifiSignal,.wifiNoise,.wifiSNR,.wifiRate:
+            return ReadingValue(library.metrics.text(kind))
+        case .btConnected,.btPaired:
+            let bt = library.bluetooth
+            guard bt.gate.enabled else { return ReadingValue("Disabled") }
+            guard let report = bt.report else { return ReadingValue("—") }
+            if !report.powered { return ReadingValue("Off") }
+            return ReadingValue(String(kind == .btConnected ? report.connectedCount : report.devices.count))
+        case .feed: return ReadingValue(id.flatMap { library.feeds[$0]?.value } ?? "Waiting")
         case .dataToday,.download,.upload,.session:
             let meter = library.network
-            guard sampleNetwork || meter.available else { return ReadingValue("—") }
-            if kind == .dataToday { return ReadingValue(Traffic.formatTotal(sampleNetwork ? 2_410_000_000 : meter.day.bytes.total)) }
-            if kind == .session { return ReadingValue(Traffic.formatTotal(sampleNetwork ? 615_000_000 : meter.session.total)) }
-            guard let speed = sampleNetwork ? Traffic(down:1_240_000,up:218_000) : meter.speed else { return ReadingValue("—") }
+            guard meter.available else { return ReadingValue("—") }
+            if kind == .dataToday { return ReadingValue(Traffic.formatTotal(meter.day.bytes.total)) }
+            if kind == .session { return ReadingValue(Traffic.formatTotal(meter.session.total)) }
+            guard let speed = meter.speed else { return ReadingValue("—") }
             return ReadingValue(Traffic.formatRate(kind == .download ? speed.down : speed.up))
         case .whisper: return ReadingValue("Notes")
         case .clock: return ReadingValue(now.formatted(date:.omitted,time:.shortened))
@@ -281,17 +360,20 @@ struct RecipeContent: View {
     let design:Recipe
     let badge:Bool
     @ObservedObject var meters: Instruments
-    let library:WidgetLibrary
+    @ObservedObject var library:WidgetLibrary
+    let id:UUID?
     @ObservedObject private var focus:FocusWidget
     @ObservedObject private var bluetooth:BluetoothWidget
     @ObservedObject private var tokens:TokenWidget
     @ObservedObject private var tower:TowerWidget
     @ObservedObject private var notes:WhisperNotes
     @ObservedObject private var network:NetworkMeter
+    @ObservedObject private var metrics:MacMetrics
     let preview:Bool
     let open: ((Widget) -> Void)?
     let close: () -> Void
-    init(_ design:Recipe,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
+    init(_ design:Recipe,id:UUID? = nil,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
+        self.id = id
         self.design = design
         self.badge = badge
         self.meters = meters
@@ -302,6 +384,7 @@ struct RecipeContent: View {
         tower = library.tower
         notes = library.notes
         network = library.network
+        metrics = library.metrics
         self.preview = preview
         self.open = open
         self.close = close
@@ -309,32 +392,38 @@ struct RecipeContent: View {
     var body:some View {
         TimelineView(.periodic(from:.now,by:20)) { context in
             let reader = Readings(meters:meters,library:library)
-            if badge && design.pairedRates {
+            if badge && design.pairedLoad {
+                LoadBadge(cpu:reader.value(.cpu,now:context.date,preview:preview).text,
+                          gpu:reader.value(.gpu,now:context.date,preview:preview).text)
+            } else if badge && design.pairedRates {
                 NetworkRatesBadge(
-                    down:reader.value(.download,now:context.date,sampleNetwork:preview).text,
-                    up:reader.value(.upload,now:context.date,sampleNetwork:preview).text)
+                    down:reader.value(.download,now:context.date,id:id,preview:preview).text,
+                    up:reader.value(.upload,now:context.date,id:id,preview:preview).text)
             } else if badge,let first = design.readings.first {
-                let value = reader.value(first,now:context.date,sampleNetwork:preview)
+                let value = reader.value(first,now:context.date,id:id,preview:preview)
                 HStack(spacing:6) {
-                    if design.isNotes && notes.busy && library.showing == nil && !preview {
+                    if !preview && design.isNotes && notes.busy && library.showing == nil {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName:first.symbol).foregroundStyle(value.color(design))
+                        Image(systemName:design.icon).foregroundStyle(value.color(design))
                     }
-                    Text(value.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
+                    Text(first == .btConnected && Int(value.text) != nil ? value.text + (value.text == "1" ? " device" : " devices") : value.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
                 }.font(.system(size:13,weight:.bold,design:.rounded)).padding(.horizontal,5)
             } else {
                 VStack(spacing:7) {
                     ForEach(design.readings,id:\.self) { metric in
-                        if metric == .whisper {
+                        if design.pairedLoad {
+                            LoadHistory(metric:metric,text:reader.value(metric,now:context.date,preview:preview).text,
+                                        values:preview ? metric.sampleHistory : metrics.history.map { metric == .cpu ? $0.cpu : $0.gpu })
+                        } else if metric == .whisper {
                             WhisperPreview(notes:notes,lines:open == nil ? (design.readings.count == 4 ? 1 : 2) : 5,tint:design.tint.color,
                                            preview:open == nil,settings:{ open?(.integrations) })
                         } else {
-                            let value = reader.value(metric,now:context.date,sampleNetwork:preview)
+                            let value = reader.value(metric,now:context.date,id:id,preview:preview)
                             HStack {
                                 Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
                                 Spacer()
-                                Text(value.text).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
+                                Text(verbatim:value.text).lineLimit(1).truncationMode(.tail).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
                             }.padding(.horizontal,10).frame(height:open == nil && design.readings.count == 4 ? 25 : 31)
                              .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
                         }
@@ -343,31 +432,38 @@ struct RecipeContent: View {
                         HStack(spacing:5) {
                             ForEach(design.actions,id:\.self) { action in
                                 Button {
-                                    guard let open else { return }
+                                    guard let open, let id, library.design(id)?.actions.contains(action) == true else { return }
                                     if let target = action.panel { open(target) }
                                     else if action == .focus { if !focus.apply() { open(.app(focus.id)) } }
                                     else if action == .copyNote { notes.copy(onSuccess:close) }
                                     else if action == .mute { meters.mute() }
+                                    else if action == .openApp, let app = library.binding(id) {
+                                        WidgetLink.open(app) { success in if success { close() } }
+                                    }
                                 } label: {
                                     HStack(spacing:4) {
                                         Image(systemName:action.symbol)
                                         Text(buttonTitle(action)).lineLimit(1).minimumScaleFactor(0.75)
                                     }.font(.system(size:11,weight:.semibold)).foregroundStyle(design.tint.color)
+                                        .padding(.horizontal,5)
                                         .frame(maxWidth:.infinity).frame(height:30)
                                         .background(design.tint.color.opacity(0.12),in:Capsule()).contentShape(Capsule())
-                                }.disabled(open == nil || (action == .copyNote && notes.text == nil) || (action == .mute && !meters.sound.canMute) || (action == .focus && focus.busy))
+                                }.disabled(open == nil || (action == .openApp && id.flatMap(library.binding) == nil) || (action == .copyNote && notes.text == nil) || (action == .mute && !meters.sound.canMute) || (action == .focus && focus.busy))
                             }
                         }.padding(.top,3)
                     }
                 }
             }
         }.onChange(of:design.readings,initial:true) {
+            guard !preview else { return }
             if design.readings.contains(where: { $0.isTower }) { tower.refresh() }
-            if design.readings.contains(.airpods) { bluetooth.refresh() }
+            if design.usesBluetooth { bluetooth.refresh() }
             if design.readings.contains(where:{ [.tokens,.week,.codex,.reset].contains($0) }) { tokens.refresh() }
         }
     }
     private func buttonTitle(_ action:Recipe.Action) -> String {
+        if action == .bluetooth && design.usesBluetooth { return "Manage devices" }
+        if preview { return action == .mute ? "Mute" : action.label }
         if action == .focus { return focus.actionTitle }
         if action == .mute { return meters.sound.muted == true ? "Unmute" : "Mute" }
         return action.label

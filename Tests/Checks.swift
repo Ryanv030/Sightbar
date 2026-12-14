@@ -3,6 +3,70 @@ import SwiftUI
 import Carbon.HIToolbox
 
 @main struct Checks {
+    @MainActor static func checkGlobalShortcuts() {
+        let suite = "SightbarKeys-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        func launch(blocked:[HotChord] = []) -> GlobalShortcuts {
+            let keys = GlobalShortcuts(defaults:defaults)
+            keys.bind = { _,key in key.map { !blocked.contains($0) } ?? true }
+            keys.start()
+            return keys
+        }
+        let original = launch()
+        precondition(original.active.count == 6 && original.label(.bar) == "⌥ Space")
+        precondition(original.label(.focus) == "⌃⌥F" && original.label(.backup) == "⌃⌥B")
+        let fallback = launch(blocked:[ShortcutAction.bar.standard,ShortcutAction.tower.standard])
+        precondition(fallback.label(.bar) == "⌃ Space" && fallback.label(.tower) == "⌃⌥⇧T")
+        defaults.set("Off",forKey:"quickKey")
+        precondition(launch().label(.bar) == "Off")
+        defaults.set("⌃ `",forKey:"quickKey")
+        let keys = launch()
+        precondition(keys.active[.bar]?.code == kVK_ANSI_Grave)
+        let win = LauncherWindow(contentRect:.init(x:0,y:0,width:260,height:160),styleMask:.borderless,backing:.buffered,defer:false)
+        win.capture = keys.capture
+        var escaped = false
+        win.key = { _ in escaped = true; return true }
+        func press(_ code:Int,_ flags:NSEvent.ModifierFlags = [],_ text:String = "") {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,
+                windowNumber:win.windowNumber,context:nil,characters:text,charactersIgnoringModifiers:text,
+                isARepeat:false,keyCode:UInt16(code))!
+            win.sendEvent(event)
+        }
+        keys.begin(.bar)
+        press(kVK_ANSI_C,.command,"c")
+        precondition(keys.recording == .bar && keys.error != nil)
+        press(kVK_Space)
+        precondition(keys.recording == .bar && keys.active[.bar]?.code == kVK_ANSI_Grave)
+        press(kVK_Escape)
+        precondition(keys.recording == nil && !escaped)
+        keys.begin(.bar)
+        press(kVK_ANSI_K,[.command,.shift],"K")
+        let custom = HotChord(kVK_ANSI_K,cmdKey | shiftKey,"K")
+        precondition(keys.active[.bar] == custom && keys.recording == nil)
+        precondition(launch().active[.bar] == custom)
+        let conflict = launch(blocked:[custom])
+        precondition(conflict.unavailable.contains(.bar) && conflict.active[.bar] == nil)
+        keys.begin(.bar)
+        precondition(keys.captureRegistered(.focus) && keys.error != nil && keys.active[.bar] == custom)
+        precondition(!keys.captureRegistered(.focus))
+        keys.bind = { _,_ in false }
+        keys.assign(HotChord(kVK_Space,controlKey,"Space"),to:.bar)
+        precondition(keys.error != nil && keys.active[.bar] == custom && launch().active[.bar] == custom)
+        keys.bind = { _,_ in true }
+        keys.assign(nil,to:.backup)
+        keys.assign(ShortcutAction.backup.standard,to:.grok)
+        let restored = launch()
+        precondition(restored.label(.backup) == "Off" && restored.active[.grok] == ShortcutAction.backup.standard)
+        restored.reset(.backup)
+        precondition(restored.error != nil && restored.active[.backup] == nil)
+        restored.reset(.grok)
+        restored.reset(.backup)
+        restored.reset(.bar)
+        precondition(launch().active == original.active)
+        print("Passed shortcut recording, migration, conflicts, fallback, disable, persistence and reset.")
+    }
+
     @MainActor static func checkPanelKeys() {
         var actions = [String]()
         let window = LauncherWindow(contentRect:NSRect(x:0,y:0,width:240,height:180),styleMask:.borderless,backing:.buffered,defer:false)
@@ -35,6 +99,113 @@ import Carbon.HIToolbox
         print("Passed panel navigation, disabled controls, keyboard activation and slider adjustments.")
     }
 
+    @MainActor static func checkWidgetAccess() throws {
+        let suite = "WidgetReview-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let id = UUID()
+        let legacy = SavedWidget(id:id,design:.whisper)
+        defaults.set(try JSONEncoder().encode([legacy]),forKey:"designs")
+        let bar = WidgetLibrary(defaults:defaults)
+        let item = Widget.custom(id)
+        precondition(bar.design(id) == .whisper && bar.hasMenu(item))
+        bar.install(.whisper,id:id,pin:true,grants:[Recipe.Reading.whisper.accessKey])
+        precondition(bar.design(id)?.actions == [] && !bar.hasMenu(item))
+        let review = WidgetAccessReview(.whisper,current:bar.record(id))
+        review.alert.layout()
+        precondition(review.alert.accessoryView!.frame.height > 30)
+        precondition(review.selected == [Recipe.Reading.whisper.accessKey])
+        review.choices[1].1.performClick(nil)
+        precondition(review.selected == Recipe.whisper.permissions)
+        review.choices[0].1.performClick(nil)
+        precondition(review.selected.isEmpty)
+        bar.install(.whisper,id:id,pin:true,grants:[Recipe.Action.copyNote.accessKey])
+        precondition(bar.design(id) == nil && !bar.hasMenu(item) && bar.record(id)?.design == .whisper)
+        let copy = WidgetLibrary(defaults:defaults)
+        precondition(copy.design(id) == nil && copy.pinned.contains(item) && copy.title(item) == "Whisper Notes")
+        let recipe = Recipe(title:"Queue",tint:.sky,readings:[.feed,.download],actions:[.openApp],warnBelow:0,symbol:"hammer.fill")
+        let parsed = try Recipe.parse(recipe.json)
+        precondition(parsed == recipe && SavedWidget(id:id,design:recipe).active?.readings == [.download])
+        precondition(SavedWidget(id:id,design:recipe).active?.actions == [])
+        for symbol in Recipe.symbols { precondition(NSImage(systemSymbolName:symbol,accessibilityDescription:nil) != nil) }
+        var json = try JSONSerialization.jsonObject(with:recipe.json) as! [String:Any]
+        for (field,value) in ["symbol":"not.a.symbol","appID":"org.example","path":"value.json","grants":"all"] {
+            var bad = json
+            bad[field] = value
+            precondition((try? Recipe.parse(JSONSerialization.data(withJSONObject:bad))) == nil)
+        }
+        json["symbol"] = NSNull()
+        precondition((try? Recipe.parse(JSONSerialization.data(withJSONObject:json))) == nil)
+        bar.install(recipe,id:id,pin:true,grants:recipe.permissions)
+        bar.bind("org.example",to:id)
+        precondition(bar.binding(id) == "org.example" && bar.network.started != nil)
+        let persisted = WidgetLibrary(defaults:defaults)
+        precondition(persisted.binding(id) == "org.example" && persisted.record(id)?.design.json == recipe.json)
+        bar.install(recipe,id:id,pin:true,grants:[Recipe.Reading.feed.accessKey])
+        precondition(bar.network.started == nil && bar.binding(id) == nil && bar.record(id)?.appID == nil)
+        precondition(bar.design(id)?.readings == [.feed] && bar.design(id)?.actions == [])
+        bar.install(recipe,id:id,pin:true,grants:[])
+        precondition(bar.design(id) == nil && bar.icon(item) == "lock.fill")
+        let reader = Readings(meters:Instruments(),library:bar)
+        for reading in Recipe.Reading.allCases {
+            precondition(reader.value(reading,now:Date(),preview:true).text == reading.sample.text)
+        }
+        // macOS normally returns /var/... here. Use the physical path because
+        // the feed reader deliberately refuses symlinks in any component.
+        let temp = realpath(FileManager.default.temporaryDirectory.path,nil)!
+        defer { free(temp) }
+        let folder = URL(fileURLWithPath:String(cString:temp)).appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let url = folder.appendingPathComponent("value.json")
+        precondition(WidgetFeed.read(url) == nil && WidgetFeed.read(folder) == nil)
+        try Data(#"{"value":"3 ready"}"#.utf8).write(to:url,options:.atomic)
+        precondition(WidgetFeed.read(url)?.value == "3 ready")
+        let link = folder.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at:link,withDestinationURL:url)
+        precondition(WidgetFeed.read(link) == nil)
+        for value in ["","a\nb"," too long ",String(repeating:"a",count:33)] {
+            try JSONEncoder().encode(["value":value]).write(to:url,options:.atomic)
+            precondition(WidgetFeed.read(url) == nil)
+        }
+        try Data(#"{"value":"a","other":"b"}"#.utf8).write(to:url,options:.atomic)
+        precondition(WidgetFeed.read(url) == nil)
+        try (Data(#"{"value":"abc"}"#.utf8) + Data(repeating:32,count:1025)).write(to:url,options:.atomic)
+        precondition(WidgetFeed.read(url) == nil)
+        print("Passed legacy access, partial grants, paused shortcuts, binding isolation, preview samples and local feeds.")
+    }
+
+    @MainActor static func checkReleases() throws {
+        let data = Data("""
+        [
+          {"tag_name":"v0.13.0-beta.10","draft":false,"prerelease":true},
+          {"tag_name":"v0.13.0-beta.2","draft":false,"prerelease":true},
+          {"tag_name":"v0.12.10","draft":false,"prerelease":false},
+          {"tag_name":"v9.0.0","draft":true,"prerelease":false},
+          {"tag_name":"v9.0.0/foo","draft":false,"prerelease":false},
+          {"tag_name":"v0.12.9","draft":false,"prerelease":false}
+        ]
+        """.utf8)
+        let stable = try PublicRelease.latest(data,installed:"0.12.9",includeBetas:false)
+        let beta = try PublicRelease.latest(data,installed:"0.12.9",includeBetas:true)
+        let same = try PublicRelease.latest(data,installed:"0.12.10",includeBetas:false)
+        let newer = try PublicRelease.latest(data,installed:"0.13.0",includeBetas:true)
+        precondition(stable == "v0.12.10" && beta == "v0.13.0-beta.10" && same == nil && newer == nil)
+        let suite = "Updates-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        defaults.set("v0.12.10",forKey:"availableRelease")
+        let checker = ReleaseChecker(defaults:defaults,installed:"0.12.1")
+        let now = Date()
+        precondition(!checker.due(now) && checker.available == "v0.12.10")
+        defaults.set(true,forKey:"dailyReleaseCheck")
+        precondition(checker.due(now))
+        defaults.set(now,forKey:"lastReleaseCheck")
+        precondition(!checker.due(now.addingTimeInterval(86399)) && checker.due(now.addingTimeInterval(86400)))
+        precondition(ReleaseChecker(defaults:defaults,installed:"0.12.10").available == nil)
+        print("Passed version ordering, channels, ignored drafts and daily update preferences.")
+    }
+
     @MainActor static func main() async throws {
         _ = NSApplication.shared
         let bytes = withUnsafeBytes(of:Float(5769.8)) { Array($0) }
@@ -44,6 +215,9 @@ import Carbon.HIToolbox
         precondition(Fans.decode(type:0x666c7420,bytes:[255,255,255,255]) == nil)
         precondition(Fans.decode(type:0x666c7420,bytes:[0]) == nil)
         precondition(Fans.decode(type:0,bytes:bytes) == nil)
+        checkGlobalShortcuts()
+        try checkWidgetAccess()
+        try checkReleases()
         checkPanelKeys()
         checkWidgets()
         try! checkTower()
@@ -52,6 +226,7 @@ import Carbon.HIToolbox
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
         try checkNetwork()
+        try checkMacWidgets()
         try await checkWhisper(defaults)
         try! extensionsCheck(defaults)
         try oauthChecks()
@@ -123,7 +298,7 @@ import Carbon.HIToolbox
         precondition(NoteHandoff.decide(frontPID:-1,bundle:nil,previous:12,busy:false) == .dismiss)
         let example = try Data(contentsOf:URL(fileURLWithPath:"Examples/WhisperNotes.json"))
         let design = try Recipe.generated(String(decoding:example,as:UTF8.self))
-        precondition(design == .whisper && Recipe.instruction.contains("copyNote"))
+        precondition(design == .whisper && WidgetTools.guide.contains("copyNote"))
         var invalid = design
         invalid.readings = [.date]
         precondition((try? Recipe.parse(invalid.json)) == nil)
@@ -184,7 +359,7 @@ import Carbon.HIToolbox
         local.set(folder.path,forKey:"whisperLibraryFolder")
         local.set(["builtin:focus"],forKey:"widgetPins")
         let bar = WidgetLibrary(defaults:local)
-        let item = bar.install(.whisper,id:nil,pin:true)!
+        let item = bar.install(.whisper,id:nil,pin:true,grants:Recipe.whisper.permissions)!
         let focus = Widget.app(bar.focus.id)
         precondition(bar.stops == [ShelfStop(widget:focus),ShelfStop(widget:focus,menu:true),
                                    ShelfStop(widget:item),ShelfStop(widget:item,menu:true),ShelfStop(widget:.organize)])
@@ -203,6 +378,57 @@ import Carbon.HIToolbox
         while history.busy { await Task.yield() }
         precondition(history.text == "Shortcut fallback" && history.entries.count == 1)
         print("Passed split controls, Whisper history, latest and selected copy, cancellation and fallback.")
+    }
+
+    @MainActor static func checkMacWidgets() throws {
+        let suite = "SightbarMacTests-" + UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        defer { prefs.removePersistentDomain(forName:suite) }
+        let library = WidgetLibrary(defaults:prefs,entries:[])
+        let meters = Instruments()
+        let reader = Readings(meters:meters,library:library)
+        for (name,design) in zip(["Network","Bluetooth","Processors","WiFi"],Recipe.macTemplates) {
+            let file = try WidgetTools.load(URL(fileURLWithPath:"Examples/"+name+".json"))
+            precondition(file == design)
+            for metric in design.readings {
+                precondition(reader.value(metric,now:.now,preview:true).text != "—")
+            }
+        }
+        precondition(library.metrics.selected.isEmpty && library.bluetooth.report == nil)
+        precondition(reader.value(.btConnected,now:.now).text == "Disabled")
+        let start = CPUTicks(user:.max,system:2,idle:2,nice:0)
+        precondition(start.usage(since:start) == nil)
+        precondition(CPUTicks(user:0,system:3,idle:8,nice:0).usage(since:start) == 25)
+        precondition(GPUUsage.percent(37.7) == 38 && GPUUsage.percent(0) == 0)
+        precondition(GPUUsage.percent(.nan) == nil && GPUUsage.percent(101) == nil)
+        let link = WiFiLink(powered:true,rssi:-65,noise:-92,rate:866.7)
+        precondition(link.text(.wifiSNR) == "27 dB" && link.text(.wifiRate) == "867 Mbps")
+        precondition(link.text(.wifiSignal) == "-65 dBm" && link.text(.wifiNoise) == "-92 dBm")
+        let off = WiFiLink(powered:false,rssi:-65,noise:-92,rate:144)
+        precondition(off.text(.wifiSignal) == "Off" && off.margin == nil && off.rate == nil)
+        let missing = WiFiLink(powered:true,rssi:0,noise:-92,rate:144)
+        precondition(missing.signal == nil && missing.noise == nil && missing.rate == nil)
+        precondition(WiFiLink(powered:true,rssi:-45,noise:0,rate:.nan).margin == nil)
+        let id = UUID()
+        let item = library.install(.processors,id:id,pin:false,grants:Recipe.processors.permissions)!
+        precondition(library.metrics.selected.isEmpty)
+        library.showing = item
+        precondition(library.metrics.selected == [.cpu,.gpu] && library.network.started == nil)
+        let badge = MenuReading.make(item,library:library,meters:meters)
+        precondition(badge.text.hasPrefix("CPU ") && badge.second?.hasPrefix("GPU ") == true)
+        library.showing = nil
+        precondition(library.metrics.selected.isEmpty)
+        library.toggle(item,inMenu:true)
+        precondition(library.metrics.selected == [.cpu,.gpu])
+        library.install(.processors,id:id,pin:false,grants:[Recipe.Reading.cpu.accessKey])
+        precondition(library.metrics.selected == [.cpu] && library.design(id)?.pairedLoad == false)
+        library.install(.wifi,id:id,pin:true,grants:[Recipe.Reading.wifiSignal.accessKey])
+        precondition(library.metrics.selected == [.wifiSignal] && library.network.started == nil)
+        library.install(.wifi,id:id,pin:true,grants:[])
+        precondition(library.metrics.selected.isEmpty && library.design(id) == nil)
+        library.remove(id)
+        precondition(library.metrics.wifi == nil && library.metrics.history.isEmpty)
+        print("Passed CPU deltas, GPU bounds, Wi-Fi telemetry, Bluetooth access, Mac templates and per-reading lifecycle.")
     }
 
     @MainActor static func checkNetwork() throws {
@@ -278,7 +504,7 @@ import Carbon.HIToolbox
         precondition(meter.speed == Traffic())
         meter.setActive(false,now:time(45))
         let library = WidgetLibrary(defaults:defaults)
-        let item = library.install(design,id:nil,pin:false)!
+        let item = library.install(design,id:nil,pin:false,grants:design.permissions)!
         precondition(library.network.started == nil)
         library.showing = item
         let start = library.network.started
@@ -287,7 +513,7 @@ import Carbon.HIToolbox
         library.showing = nil
         precondition(library.network.started == start)
         guard case .custom(let id) = item else { fatalError() }
-        library.install(.starters[0],id:id,pin:true)
+        library.install(.starters[0],id:id,pin:true,grants:Recipe.starters[0].permissions)
         precondition(library.network.started == nil)
         print("Passed network totals, rates, resets, missing samples, rollover, persistence and pin lifecycle.")
     }
@@ -320,15 +546,15 @@ import Carbon.HIToolbox
         defaults.set([Integration.grok.rawValue,Integration.tokens.rawValue,Widget.fans.id,Widget.sound.id],forKey:"widgetPins")
         let library = WidgetLibrary(defaults:defaults)
         let original = library.pinned
-        let pinned = library.install(sample,id:nil,pin:true)!
+        let pinned = library.install(sample,id:nil,pin:true,grants:sample.permissions)!
         guard case .custom(let id) = pinned else { fatalError() }
         precondition(library.pinned == original + [pinned])
         let newer = Recipe.starters[1]
-        precondition(library.install(newer,id:id,pin:true) == pinned)
+        precondition(library.install(newer,id:id,pin:true,grants:newer.permissions) == pinned)
         let copy = WidgetLibrary(defaults:defaults)
         precondition(copy.saved.count == 1 && copy.design(id) == newer && copy.pinned == original + [pinned])
         let layouts = WidgetLibrary(defaults:defaults)
-        for _ in 0..<12 { precondition(layouts.install(.network,id:nil,pin:true) != nil) }
+        for _ in 0..<12 { precondition(layouts.install(.network,id:nil,pin:true,grants:Recipe.network.permissions) != nil) }
         layouts.toggle(.app(layouts.focus.id))
         let longBar = WidgetLibrary(defaults:defaults)
         precondition(longBar.pinned.count == 18 && longBar.pinned == layouts.pinned)
@@ -390,6 +616,8 @@ import Carbon.HIToolbox
           "device_connected":[{"Phone":{"device_address":"00:00:00:00:00:01"}},{"Unknown":{"device_address":"invalid"}}]}]}
         """.utf8)
         let report = BluetoothReport.parse(raw)!
+        precondition(report.connectedCount == 1 && report.deviceSummary == "1 device")
+        precondition(BluetoothReport(powered:false,devices:[]).deviceSummary == "BT off")
         precondition(report.devices.count == 2 && report.preferred?.battery == 21 && report.preferred?.cells["Case"] == nil)
         precondition(report.preferred?.detail.hasPrefix("Last seen") == true && report.devices.last?.connected == true)
         precondition(BluetoothReport.parse(Data()) == nil)
@@ -473,7 +701,7 @@ import Carbon.HIToolbox
         precondition(!library.menuNeedsTower)
         library.setIntegrations([.tower])
         library.toggle(tower,inMenu:true)
-        let net = library.install(.network,id:nil,pin:false)!
+        let net = library.install(.network,id:nil,pin:false,grants:Recipe.network.permissions)!
         library.toggle(net,inMenu:true)
         library.move(net,by:-2,inMenu:true)
         precondition(library.displayed == [net,.fans,tower] && library.pinned == [.fans,.sound])

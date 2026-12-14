@@ -52,6 +52,7 @@ enum Widget: Hashable, Identifiable {
                 guard let self else { return }
                 tick += 1
                 let open = visible()
+                library.sampleMetrics(visible:open)
                 if library.network.started != nil { library.network.tick(visible:open || library.menuNeedsNetwork) }
                 if open || library.menuNeedsSound { self.sound = .read() }
                 if tick.isMultiple(of:3) && (open || library.menuNeedsFans || (!library.native && self.showRPM)) { self.sample() }

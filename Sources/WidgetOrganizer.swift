@@ -1,13 +1,14 @@
 import SwiftUI
 
 struct WidgetOrganizer:View {
-    enum Section:String,CaseIterable { case menu = "Persistent", active = "Active", library = "Library" }
+    enum Section:String,CaseIterable { case menu = "Persistent", active = "Active", library = "Library", shortcuts = "Shortcuts" }
     @ObservedObject var library:WidgetLibrary
+    let keys:GlobalShortcuts
     let open:(Widget) -> Void
     let apps:() -> Void
     let settings:() -> Void
     let close:() -> Void
-    @State private var section = Section.menu
+    @State var section:Section
     private var inMenu:Bool { section == .menu }
     private var ordered:[Widget] { inMenu ? library.persistent : library.pinned }
     private var items:[Widget] {
@@ -20,32 +21,36 @@ struct WidgetOrganizer:View {
             HStack(spacing:3) {
                 ForEach(Section.allCases,id:\.self) { tab in
                     let active = section == tab
-                    Button { section = tab } label: {
+                    Button { keys.begin(nil); section = tab } label: {
                         Text(tab.rawValue).fontWeight(.semibold).frame(maxWidth:.infinity).frame(height:29)
                             .foregroundStyle(active ? Color.ink : Color.cream)
                             .background(active ? Color.lime : Color.clear,in:Capsule()).contentShape(Capsule())
                     }
                 }
             }.padding(3).background(.white.opacity(0.07),in:Capsule())
-            header.frame(height:51,alignment:.leading)
-            ScrollView {
-                VStack(spacing:4) {
-                    ForEach(items) { item in
-                        row(item)
+            if section == .shortcuts {
+                ShortcutEditor(keys:keys)
+            } else {
+                header.frame(height:51,alignment:.leading)
+                ScrollView {
+                    VStack(spacing:4) {
+                        ForEach(items) { item in
+                            row(item)
+                        }
                     }
-                }
-            }.frame(height:296).id(section)
+                }.frame(height:296).id(section)
+            }
             Divider()
             HStack(spacing:14) {
                 Button { open(.studio) } label: {
-                    Label("Create widget",systemImage:"plus")
+                    Label("Create custom widget",systemImage:"plus")
                         .fontWeight(.bold).foregroundStyle(Color.ink).padding(.horizontal,12).frame(height:30)
                         .background(Color.lime,in:Capsule())
                 }
                 Spacer()
                 Button { open(.integrations) } label: { Text("Integrations") }
                 Button(action:apps) { Text("Running apps") }
-                Button(action:settings) { Image(systemName:"gearshape").frame(width:24,height:28) }
+                Button { keys.begin(nil); settings() } label: { Image(systemName:"gearshape").frame(width:24,height:28) }
                     .accessibilityLabel("Settings").help("Settings")
             }.foregroundStyle(Color.violet)
         }.panelNavigation(vertical:true).font(.system(size:12,weight:.medium))
@@ -55,6 +60,7 @@ struct WidgetOrganizer:View {
 
     @ViewBuilder private var header:some View {
         switch section {
+        case .shortcuts: EmptyView()
         case .menu:
             VStack(alignment:.leading,spacing:8) {
                 HStack {

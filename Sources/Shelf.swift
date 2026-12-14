@@ -89,7 +89,9 @@ struct Shelf: View {
                 switch item {
                 case .custom(let id):
                     if let design = library.design(id) {
-                        RecipeContent(design,badge:true,meters:meters,library:library)
+                        RecipeContent(design,id:id,badge:true,meters:meters,library:library)
+                    } else {
+                        Label("Paused",systemImage:"lock.fill").foregroundStyle(Color.dim)
                     }
                 case .organize,.studio,.integrations:
                     Image(systemName:library.pinned.isEmpty ? "plus" : "slider.horizontal.3")

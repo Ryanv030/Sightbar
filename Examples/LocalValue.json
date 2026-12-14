@@ -1,0 +1,8 @@
+{
+  "title": "Build queue",
+  "tint": "sky",
+  "symbol": "hammer.fill",
+  "readings": ["feed"],
+  "actions": ["openApp"],
+  "warnBelow": 0
+}

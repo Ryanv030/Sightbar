@@ -1,18 +1,6 @@
 import Foundation
 
-final class StudioNetwork: NSObject, URLSessionTaskDelegate {
-    static let session:URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
-        config.timeoutIntervalForResource = 150
-        return URLSession(configuration:config,delegate:StudioNetwork(),delegateQueue:nil)
-    }()
-    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
-                    newRequest request:URLRequest,completionHandler:@escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
+extension NetworkSession {
     static func request(_ req:URLRequest) async throws -> Data {
         let (data,response) = try await session.data(for:req)
         guard let http = response as? HTTPURLResponse else { throw StudioError("Missing server response.") }
@@ -51,7 +39,7 @@ struct ModelOption:Identifiable,Equatable {
             req.setValue("application/json",forHTTPHeaderField:"Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject:payload)
         }
-        return try await StudioNetwork.object(req)
+        return try await NetworkSession.object(req)
     }
     func stop() {
         if let process, process.isRunning { process.terminate() }
@@ -108,5 +96,16 @@ struct ModelOption:Identifiable,Equatable {
         guard result["done"] as? Bool == true,let message = result["message"] as? [String:Any],
               let text = message["content"] as? String else { throw StudioError("Local generation didn’t finish.") }
         return try Recipe.generated(text)
+    }
+}
+
+extension Recipe {
+    static var instruction:String {
+        "Design a Sightbar macOS widget. Return ONLY a JSON object. " + format +
+        "\nIf the primary request cannot be met with these capabilities return only null."
+    }
+    static func prompt(_ request:String,previous:Recipe?) -> String {
+        let context = previous.map { "Revise this design: " + String(decoding:$0.json,as:UTF8.self) } ?? "Create a new widget."
+        return context + "\nRequest: " + request
     }
 }

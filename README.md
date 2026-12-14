@@ -2,7 +2,9 @@
 
 # Sightbar
 
-**A second bar for live controls on macOS.** Press **Option–Space** or click the sunglasses. Check your fan speed, switch headphones, or see which coding agents need you. Press Escape and get back to work.
+**Build custom menu bar widgets for your Mac.** Combine live readings, app shortcuts and buttons in one widget. Pick its icon, color and warning level. Press **Option–Space** or click the sunglasses to open your bar.
+
+[Create your first widget](#build-a-custom-widget) from scratch, adapt a template or ask your favorite assistant for ideas. You can do the entire design in a web chat without giving it access to your files.
 
 <p align="center">
   <img src="Docs/handle.png" width="225" alt="Sightbar sunglasses with fan speed and agent counts"><br>
@@ -13,9 +15,17 @@ Pin as many widgets as you want to the active widget bar. Tab moves across pages
 
 [User guide](Docs/Guide.md) · [Build a widget](WIDGETS.md) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
 
-## Build and run
+## Download and install
 
-This is a **source preview** for macOS 27 or later. It has been tested on Apple silicon. Use Xcode with the macOS 27 SDK or the matching command line tools. There are no package dependencies, developer account requirements or hosted services to set up.
+Open [**GitHub Releases**](https://github.com/Ryanv030/Sightbar/releases) and look for a release with a `Sightbar-…-macOS-arm64.zip` asset. Releases with only source archives require the development steps below.
+
+Requires macOS 27 or later. Unzip the download, quit any running copy of Sightbar and drag **Sightbar.app** into **Applications**. Open it there and click the sunglasses in the menu bar.
+
+Official app ZIPs use Developer ID signing and Apple notarization. If you previously built Sightbar yourself, macOS may ask you to grant access again when you switch. For menu clicks and fan controls, check **System Settings → Privacy & Security → Accessibility**. Enable the copy from Applications. Subsequent official updates use the same app identity.
+
+### Build and run
+
+For development, use Xcode with the macOS 27 SDK or matching command line tools. There are no package dependencies or developer account requirements.
 
 ```sh
 git clone https://github.com/Ryanv030/Sightbar.git
@@ -24,7 +34,7 @@ cd Sightbar
 open Sightbar.app
 ```
 
-The script builds a local app in the project directory. To keep it in Applications, quit the app and move `Sightbar.app` there before granting permissions. There is no Developer ID signature or notarized download in this preview.
+The script builds a development copy in the project directory. Keep it separate from the installed release. A rebuild can change its signing identity and trigger new permission requests.
 
 **Installing Sightbar for someone?** Once the bar opens, [walk them through menu bar setup](#for-installing-agents) in chat. Sightbar won’t prompt them automatically.
 
@@ -34,14 +44,16 @@ The script builds a local app in the project directory. To keep it in Applicatio
 2. **Arrange the bar.** Click the sliders. In **Customize Sightbar**, choose **Persistent** for the menu bar or **Active** for the shortcut row. Drag pinned rows or use their arrows to reorder them. **Library** shows both pin choices side by side. Click a widget’s name to open it without pinning it. Choose which apps stay visible in **Focus** before hiding anything.
 3. **Learn one shortcut.** Press **Option–Space**, use **Tab** or **Shift–Tab** to move, then press **Return**. On **Focus** and **Notes**, Return runs the action. Tab once more to reach the chevron for settings or history. Inside a widget, keep tabbing to a control, then use **Return** or **Space** on buttons and the arrow keys on sliders. Keys **1–9** open the first nine pinned panels directly. Press **Escape** to step back.
 
-Right-click the glasses to see the active shortcuts. If another app owns Option–Space, Sightbar tries Control–Space and then Control–grave. **Control–Option–B** is a backup.
+**Change a hotkey.** Open **Sliders → Shortcuts** or right-click the glasses and choose **Keyboard Shortcuts**. Select a shortcut, then press a new combination with Control, Option or Command. Escape cancels, × disables and ↺ restores the default. The backup launcher defaults to **Control–Option–B**. [How conflicts work](Docs/Guide.md#global-shortcuts)
 
 **Want to show or hide app icons?** Open **Sliders → Persistent → Manage other icons**. In **System Settings → Menu Bar**, scroll to **Allow in the Menu Bar** and switch individual apps on or off. Use **Library** to change Sightbar’s own pins. **Glasses only** temporarily hides Sightbar’s readouts while keeping your pins.
 
 | Widget | What you can do |
 | --- | --- |
 | Fans and sound | Toggle Automatic and Full blast from the bar. Open fan history from the glasses. Adjust or mute sound. |
-| Bluetooth | Check AirPods battery levels and connect or disconnect paired devices. |
+| [Bluetooth](Examples/Bluetooth.json) | Count connected and paired devices. Open device controls to connect or disconnect an accessory. |
+| [CPU & GPU](Examples/Processors.json) | Watch processor usage in the bar. Open two graphs of recent activity on Macs that report both readings. |
+| [Wi-Fi](Examples/WiFi.json) | Check signal strength, background noise, signal-to-noise ratio and transmit link rate. |
 | Focus | Keep selected apps visible. Press Control–Option–F again to hide new clutter. |
 | Agent Control Tower | Check working, waiting and completed T3 Code chats. Expand helpers or jump into a thread. |
 | Grok Bot | Pick a bot, draft a message, review in Grok or explicitly send through the desktop app. |
@@ -49,13 +61,27 @@ Right-click the glasses to see the active shortcuts. If another app owns Option�
 | [Network](Examples/Network.json) | See upload and download speeds, track data usage while monitoring, and reset the session counter. |
 | Token Meter | Inspect today’s usage, seven-day totals and available plan limits from the local cache. |
 
-## Build a widget in a minute
+## Build a custom widget
 
-Choose **Sliders → Create widget**. Pick a starter, choose a reading for the badge, and add buttons. For example, try [AirPods & Volume](Examples/AirPods.json) with an alert below 20% and a mute button. Preview the design, then choose **Add to bar**.
+Choose **Sliders → Create custom widget**. Try making [Desk check](Examples/DeskCheck.json). Show free space in the bar, then open the panel for today’s data usage, download speed, the time and two buttons for Focus and volume. You can change every part of it.
 
-<p align="center"><img src="Docs/studio.png" width="645" alt="Widget Studio showing an AirPods battery and volume design with Bluetooth and Mute controls"></p>
+<p align="center"><img src="Docs/studio.png" width="612" alt="Build a custom widget with an assistant, from scratch or by editing Network, Bluetooth, CPU and GPU, or Wi-Fi"></p>
 
-You can use the editor offline, share a small JSON design or [write a native SwiftUI widget](WIDGETS.md). Model assistance is optional. Studio supports local Ollama models and a separate ChatGPT sign-in for ChatGPT or Codex. Online requests can consume plan allowance or credits. Installed widgets run without model calls. Screenshots use sample readings.
+**With an assistant**
+
+1. Choose **Copy prompt** (⌘C). Studio opens a text box for the reply. Paste the prompt into your favorite chat and tell your assistant what you do on your Mac.
+2. Pick an idea and copy the widget code. Press your bar shortcut or click the sunglasses to return. Paste into the box (⌘V) and choose **Preview widget** (⌘Return).
+3. Try the sample preview, edit the design and choose **Add to bar** or **Save to library**. Review the readings and buttons before you enable them.
+
+**On your own** — Pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi** under **Mac widgets**. Edit the design or choose **Add to bar** as it is. Choose **Start from scratch** to combine up to four readings and three buttons. **More templates** has ready-made examples and lists what each needs. The editor works offline. You can [share the finished design](WIDGETS.md) without including your live data, app bindings or permissions.
+
+<p align="center"><img src="Docs/custom-widget.png" width="612" alt="Desk check widget editor with a free space badge, a sample preview, and Focus and volume buttons"></p>
+
+Need a reading from your own workflow? Try [Build queue](Examples/LocalValue.json). It displays a short value supplied by a separate local app or script. You pick the app its button opens on your Mac. [Connect a local value](WIDGETS.md#connect-a-local-value) without recompiling Sightbar.
+
+### Updates
+
+Right-click the sunglasses and choose **Updates → Check for Updates**. Automatic checks are off by default. Enable **Check GitHub daily** for a dot on the menu bar glasses when a newer release is available. Choose **Include beta releases** to see previews too. Open the release for notes and installation instructions. This version does not install updates automatically.
 
 ## For installing agents
 
@@ -69,14 +95,15 @@ If they opt in, open **Sliders → Persistent → Manage other icons** and read 
 
 ### 2. Offer widget replacements
 
-> Would you like me to turn any of those routines into Sightbar widgets? For example, I could keep T3 counts beside the glasses and put Token Meter on the bar you open with Option–Space. You can try both before hiding the originals.
+> Would you like me to turn any of those routines into Sightbar widgets? Which information should stay beside the glasses, and what would you like to reach with Option–Space? You can try the widgets before hiding any icons.
 
-Offer **two or three ideas** based on their apps. Explain what each widget shows, what a click or Return does, any access it needs and which original features they’d still need the app for. Distinguish existing widgets, Studio recipes and ideas that require new code.
+Offer **two or three ideas** based on their answers. Recommend specific apps and accessories only when the user has confirmed they use them. If they haven’t named any, start with built-in readings such as storage, time or network speeds. Explain what each widget shows, what a click or Return does, any access it needs and which original features they’d still need the app for. Distinguish existing widgets, Studio recipes and ideas that require new code.
 
 | If they often… | Suggest |
 | --- | --- |
+| Check free space before large downloads | **[Desk check](Examples/DeskCheck.json)** shows free space on the bar and download speed in its panel. No companion app required. |
 | Switch between T3 Code and an editor | **Agent Control Tower** beside the glasses. Show running, waiting and done counts. Click the counts to open the tower. Requires the T3 Code integration. |
-| Check headphones before Zoom calls | **Call check** on the Active bar. Show an AirPods icon and charge. Open a panel with Bluetooth and output volume controls. Requires Bluetooth access. |
+| Check AirPods before calls | **Call check** on the Active bar. Show an AirPods icon and charge. Open a panel with Bluetooth and output volume controls. Requires Bluetooth access. |
 | Dictate in Whisper Notes and paste into a writing app | **[Whisper Notes](Examples/WhisperNotes.json)** on the Active bar. Press Return on the waveform to copy the latest note, or use the chevron for recent notes. Requires the Whisper Notes integration and setup of the notes folder. |
 | Hunt for exported files after leaving a design app | **Exports** on the Active bar. A folder icon opens a panel with a button for their chosen folder. This needs a native widget. |
 
@@ -84,7 +111,7 @@ Offer **two or three ideas** based on their apps. Explain what each widget shows
 
 > Which ones should I set up? For each, would you like a symbol, a short label or a live number? Should it stay beside the glasses, appear on the Active bar, or both?
 
-[Build or pin their choices](#make-the-chosen-icon) and preserve existing pins. Leave the originals visible while the user tries the widgets. Verify the live readings, panel and keyboard navigation. Let the user try actions like copying a note or hiding windows.
+[Build or pin their choices](#make-the-chosen-icon) and preserve existing pins. Leave the originals visible while the user tries the widgets. Offer to change any conflicting hotkeys in **Sliders → Shortcuts**. Verify the live readings, panel and keyboard navigation. Let the user try actions like copying a note or hiding windows.
 
 ### 4. Offer a separate menu bar cleanup
 
@@ -103,21 +130,24 @@ Apply their selection through **Manage other icons**. For **Sightbar only**, mak
 
 Check **Sliders → Library** first. If the widget exists, pin it under **Active** for the shortcut row or **Menu** for the persistent strip. Enable only the integrations the user chooses.
 
-**For a custom combination**, open **Sliders → Create widget**. Choose a tint, readings and panel buttons. **Bar badge** puts a reading first and normally sets the Active icon and value. For example, `airpods` gives you earbuds and `volume` gives you a speaker. To build Call check, save this [recipe](WIDGETS.md#shareable-designs) as `CallCheck.json` and choose **Import** in Studio.
+**For a custom combination**, open **Sliders → Create custom widget → Start from scratch**. Choose a tint, readings and panel buttons. **Bar badge** puts a reading first and normally sets the Active icon and value. To try the [Desk check recipe](Examples/DeskCheck.json), choose **Import** in Studio or copy this code and select **Paste widget**.
 
 ```json
 {
-  "title": "Call check",
+  "title": "Desk check",
   "tint": "sky",
-  "readings": ["airpods", "volume", "battery"],
-  "actions": ["bluetooth", "volume"],
-  "warnBelow": 20
+  "symbol": "chart.bar.fill",
+  "readings": ["storage", "dataToday", "download", "clock"],
+  "actions": ["focus", "volume"],
+  "warnBelow": 0
 }
 ```
 
-Preview it, then choose **Add to bar** for Active or **Save to library** for later pinning. The persistent strip normally shows the value as text. JSON accepts only the five fields above and supported readings and actions.
+Preview it, then choose **Add to bar** for Active or **Save to library** for later pinning. The persistent strip normally shows the value as text. For a different icon, use the menu beside the widget name or change the optional `symbol` field. The user reviews each reading and action before saving. Leave that choice to them.
 
-**For a specific symbol, app logo or new action**, adapt the [native Downloads example](WIDGETS.md#native-extensions).
+**If you’re the agent**, run `Sightbar.app/Contents/MacOS/Sightbar --widget-guide` to get this build’s supported IDs. Validate the file with `Sightbar.app/Contents/MacOS/Sightbar --validate-widget Examples/DeskCheck.json`. Offer the design for review. To open an installed app, use `openApp` and have the user link it locally. To show a count from another tool, first agree on a [local source](WIDGETS.md#connect-a-local-value) and who will keep it updated. Explain any extra permissions and get approval before setting up a producer.
+
+**For a custom layout, app logo or new native action**, adapt the [native Downloads example](WIDGETS.md#native-extensions).
 
 1. In `badge()`, use `AnyView(Label("Exports", systemImage: "folder.fill"))` for an SF Symbol. For an installed app’s artwork, load `NSWorkspace.shared.icon(forFile: appURL.path)` into a resizable SwiftUI `Image(nsImage:)`. Keep the badge legible at 118 × 34 points.
 2. Put buttons in `panel(close:)`. Register the widget in [AppWidget.swift](Sources/AppWidget.swift) with a unique ID. Using the app’s bundle ID connects its **Running apps** icon to the panel.
@@ -131,4 +161,4 @@ Preview it, then choose **Add to bar** for Active or **Save to library** for lat
 
 ## Development
 
-Run `./build.sh test` for the fixture suite and `./build.sh smoke` for the local sign-in callback check. See [Contributing](CONTRIBUTING.md) for optional provider tests, [Security](SECURITY.md) for private reports and [the MIT license](LICENSE) for reuse. The app bundle includes [third-party notices](ThirdPartyNotices.txt).
+Run `./build.sh test` for the fixture suite and `./build.sh smoke` for the offline prompt and paste test. See [Contributing](CONTRIBUTING.md) for additional development checks, [Security](SECURITY.md) for private reports and [the MIT license](LICENSE) for reuse. The app bundle includes [third-party notices](ThirdPartyNotices.txt).

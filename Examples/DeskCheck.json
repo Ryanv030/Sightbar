@@ -1,0 +1,8 @@
+{
+  "title": "Desk check",
+  "tint": "sky",
+  "symbol": "chart.bar.fill",
+  "readings": ["storage", "dataToday", "download", "clock"],
+  "actions": ["focus", "volume"],
+  "warnBelow": 0
+}

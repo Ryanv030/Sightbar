@@ -38,9 +38,11 @@ enum BrowseKey {
 final class LauncherWindow: NSWindow {
     fileprivate weak var panelKeys: PanelKeyView?
     override var canBecomeKey: Bool { true }
+    var capture: ((NSEvent) -> Bool)?
     var key: (NSEvent) -> Bool = { _ in false }
     // LSUIElement apps have no Edit menu to dispatch the standard shortcuts.
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
+        if event.type == .keyDown, capture?(event) == true { return true }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            let key = event.charactersIgnoringModifiers,
            let action = ["a":"selectAll:","x":"cut:","c":"copy:","v":"paste:","z":"undo:"][key],
@@ -52,6 +54,7 @@ final class LauncherWindow: NSWindow {
     override func sendEvent(_ event:NSEvent) {
         if event.type == .leftMouseDown { panelKeys?.reset() }
         if event.type == .keyDown {
+            if capture?(event) == true { return }
             // Let the input method finish composing before handling Return or arrows.
             if (firstResponder as? NSTextView)?.hasMarkedText() != true {
                 if panelKeys?.handle(event) == true { return }

@@ -1,34 +1,117 @@
-import Foundation
+import AppKit
+import Carbon.HIToolbox
 
-// Opt-in checks. No hardware changes, real OAuth credentials, cloud model
-// requests, or access to the user's normal Codex configuration.
+// Exercise the beta handoff without network access, account sign-in, or
+// reading or replacing the user's general clipboard.
 @main struct Smoke {
-    @MainActor static func main() async throws {
-        let listener = try LoginCallback()
-        let attempt = PlanLogin.Attempt(client:nil,redirect:listener.redirect,hostID:"urn:uuid:"+UUID().uuidString)
-        async let result = listener.receive(attempt)
-        let endpoint = listener.redirect + "?state=" + attempt.state + "&client_id=fixture&code=test"
-        let (_,response) = try await StudioNetwork.session.data(from:URL(string:endpoint)!)
-        let (code,id) = try await result
-        precondition((response as? HTTPURLResponse)?.statusCode == 200 && code == "test" && id == "fixture")
-        print("Loopback callback passed.")
-        if CommandLine.arguments.contains("--codex") {
-            _ = try await CodexSession.run(nil,model:"gpt-5.4",bearer:"local-initialization-test")
-            print("Codex initialization and read-only session passed. No turn started.")
+    @MainActor static func main() throws {
+        _ = NSApplication.shared
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        let studio = StudioModel()
+        let suite = "SightbarHandoff-" + UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        defer { prefs.removePersistentDomain(forName:suite) }
+        let bar = WidgetLibrary(defaults:prefs,entries:[])
+        func paste(_ reply:String) {
+            clipboard.clearContents()
+            precondition(clipboard.setString(reply,forType:.string))
+            studio.pasteDesign(from:clipboard)
+            if studio.awaitingReply {
+                precondition(studio.replyText == reply && !studio.error)
+                studio.previewReply()
+            }
         }
-        if CommandLine.arguments.contains("--local") {
-            let local = LocalModel()
-            defer { local.stop() }
-            let options = try await local.start()
-            let model = options[0]
-            print("Running two local requests with",model.label)
-            let initial = Recipe.prompt("Create a blue AirPods battery and volume widget with a Bluetooth control and warn below 20 percent",previous:nil)
-            let first = try await local.generate(initial,model:model.id)
-            let next = try await local.generate(Recipe.prompt("Change the tint to lime and add mute",previous:first),model:model.id)
-            print(String(decoding:first.json,as:UTF8.self))
-            print(String(decoding:next.json,as:UTF8.self))
-            precondition(first.valid && next.valid)
-            print("Both local designs passed validation. Check the choices above for accuracy.")
+
+        func shortcut(_ key:String,editingText:Bool = false,flags:NSEvent.ModifierFlags = .command) -> Bool {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,
+                windowNumber:0,context:nil,characters:key,charactersIgnoringModifiers:key,
+                isARepeat:false,keyCode:UInt16(key == "c" ? kVK_ANSI_C : key == "v" ? kVK_ANSI_V : kVK_Return))!
+            return studio.clipboardShortcut(event,editingText:editingText,board:clipboard)
         }
+        precondition(!shortcut("c",editingText:true) && !shortcut("c",flags:[.shift,.command]))
+        precondition(shortcut("c"))
+        let prompt = clipboard.string(forType:.string)!
+        precondition(!studio.designing && studio.awaitingReply && prompt == WidgetTools.guide)
+        precondition(studio.replyText.isEmpty && !studio.canPreviewReply)
+        precondition(shortcut("\r",editingText:true) && studio.awaitingReply && !studio.error)
+        precondition(prompt.contains("Preview widget"))
+        precondition(prompt.contains("2–3") && prompt.contains("entirely in this chat"))
+        precondition(prompt.contains("which apps or devices, if any") && prompt.contains("only built-in Mac readings"))
+        precondition(prompt.contains(String(decoding:Recipe.deskClock.json,as:UTF8.self)))
+        precondition(!prompt.contains(String(decoding:Recipe.whisper.json,as:UTF8.self)))
+        precondition(Recipe.Reading.allCases.allSatisfy { prompt.contains($0.rawValue + "=") })
+        precondition(Recipe.Action.allCases.allSatisfy { prompt.contains($0.rawValue + "=") })
+        precondition(prompt.contains("microphone") && prompt.contains("notifications"))
+        precondition(!prompt.contains(NSHomeDirectory()) && !prompt.contains("http"))
+        // The prompt includes an example. Pasting it accidentally cannot install it.
+        precondition(!shortcut("v",editingText:true) && !studio.error)
+        precondition(shortcut("v"))
+        precondition(studio.replyText == prompt && !studio.error && !studio.designing)
+        studio.previewReply()
+        precondition(studio.error && studio.awaitingReply && studio.design == .blank && studio.replyText == prompt)
+        studio.updateReply("   \n")
+        precondition(!studio.error && !studio.canPreviewReply)
+
+        let reply = #"{"title":"Call prep","tint":"sky","symbol":"headphones","readings":["airpods","volume","clock"],"actions":["mute","openApp"],"warnBelow":20}"#
+        let block = "```json\n" + reply + "\n```"
+        let response = "Here's your widget.\n\n" + block + "\n\nChoose the app on your Mac."
+        studio.updateReply(response)
+        precondition(!shortcut("c",editingText:true) && !shortcut("v",editingText:true))
+        clipboard.clearContents()
+        studio.copyForAgent(to:clipboard)
+        precondition(studio.canPreviewReply && studio.replyText == response && clipboard.string(forType:.string) == prompt)
+        precondition(!shortcut("\r",editingText:true,flags:[]) && studio.awaitingReply)
+        precondition(shortcut("\r",editingText:true) && studio.replyText.isEmpty)
+        let custom = studio.design
+        precondition(!studio.error && studio.designing && !studio.awaitingReply)
+        precondition(custom.title == "Call prep" && custom.symbol == "headphones" && custom.actions == [.mute,.openApp])
+        precondition(bar.saved.isEmpty && bar.enabled.isEmpty && studio.editing == nil)
+        let id = UUID()
+        let item = bar.install(custom,id:id,pin:true,grants:custom.permissions)
+        precondition(item == .custom(id) && bar.binding(id) == nil && bar.enabled.isEmpty)
+        bar.bind("org.example.localonly",to:id)
+        studio.start(id,design:custom)
+        studio.copyForAgent(to:clipboard)
+        let revision = clipboard.string(forType:.string)!
+        precondition(revision.contains("Call prep") && !revision.contains("org.example.localonly") && !revision.contains(id.uuidString))
+        precondition(!revision.contains("\"grants\""))
+        studio.updateReply("unfinished code")
+        studio.cancelReply()
+        precondition(!studio.awaitingReply && studio.replyText.isEmpty && studio.design == custom && studio.editing == id)
+        studio.copyForAgent(to:clipboard)
+        precondition(studio.replyText.isEmpty && clipboard.string(forType:.string) == revision)
+        for bad in [revision, block + "\n" + block, "```sh\n" + reply + "\n```", "null",
+                    reply.replacingOccurrences(of:"\"openApp\"",with:"\"shell\""),
+                    reply.replacingOccurrences(of:"\"title\"",with:"\"path\":\"/tmp/x\",\"title\""),
+                    String(repeating:" ",count:16385)+reply] {
+            paste(bad)
+            precondition(studio.error && studio.design == custom && studio.editing == id && studio.awaitingReply)
+        }
+        paste(reply.replacingOccurrences(of:"sky",with:"peach"))
+        precondition(!studio.error && studio.design.tint == .peach && studio.previous == custom && studio.editing == id)
+        precondition(bar.design(id) == custom && bar.binding(id) == "org.example.localonly")
+        studio.revise(studio.previous!)
+        precondition(studio.design == custom && studio.previous?.tint == .peach)
+        studio.copyForAgent(to:clipboard)
+        studio.updateReply(block)
+        studio.start()
+        precondition(studio.replyText.isEmpty && !studio.awaitingReply)
+        precondition(!studio.designing && studio.editing == nil && studio.previous == nil)
+        studio.start(design:.blank)
+        precondition(studio.designing && !studio.design.valid)
+        precondition(Recipe.macTemplates == [.network,.bluetooth,.processors,.wifi])
+        precondition(Recipe.macTemplates.allSatisfy { $0.valid && !$0.readings.contains(.airpods) })
+        precondition(Recipe.macTemplates.flatMap(\.readings).allSatisfy { NSImage(systemSymbolName:$0.symbol,accessibilityDescription:nil) != nil })
+        precondition(Recipe.bluetooth.usesBluetooth && Recipe.bluetooth.actions == [.bluetooth])
+        precondition(Recipe.processors.pairedLoad && !Recipe.processors.supportsWarnings)
+        precondition(Recipe.wifi.readings.allSatisfy(\.isWiFi) && !Recipe.wifi.usesNetwork)
+        precondition(Recipe.optionalTemplates.allSatisfy { !$0.requires.isEmpty })
+        precondition(Recipe.optionalTemplates.contains { $0.design == .whisper })
+        for example in Recipe.starters {
+            paste("```JSON\r\n" + String(decoding:example.json,as:UTF8.self) + "\r\n```")
+            precondition(studio.design == example && !studio.error)
+        }
+        print("Passed prompt copying, reply editing, preview, cancellation, clipboard shortcuts, validation, revisions and Mac widget checks.")
     }
 }

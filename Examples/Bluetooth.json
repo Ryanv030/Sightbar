@@ -1,0 +1,7 @@
+{
+  "title": "Bluetooth",
+  "tint": "sky",
+  "readings": ["btConnected", "btPaired"],
+  "actions": ["bluetooth"],
+  "warnBelow": 0
+}

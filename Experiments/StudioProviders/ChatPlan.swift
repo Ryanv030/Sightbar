@@ -109,10 +109,10 @@ struct PlanStream {
         guard saved != nil || accounts[client] == nil else { throw PlanLogin.invalid }
         let request = PlanLogin.post(["grant_type":"authorization_code","client_id":client,"code":code,
                                       "redirect_uri":listener.redirect,"code_verifier":attempt.verifier,"resource":PlanLogin.resource])
-        let token = try await StudioNetwork.object(request)
+        let token = try await NetworkSession.object(request)
         guard let identity = token["id_token"] as? String,let access = token["access_token"] as? String,
               let lifetime = token["expires_in"] as? Double, lifetime > 0 else { throw PlanLogin.invalid }
-        let jwks = try await StudioNetwork.object(URLRequest(url:URL(string:PlanLogin.issuer+"/.well-known/jwks.json")!))
+        let jwks = try await NetworkSession.object(URLRequest(url:URL(string:PlanLogin.issuer+"/.well-known/jwks.json")!))
         let claims = try PlanLogin.verifiedClaims(identity,keys:jwks["keys"] as? [[String:Any]] ?? [])
         let subject = try PlanLogin.validateClaims(claims,client:client,nonce:attempt.nonce,subject:saved?.subject)
         let label = (claims["email"] as? String ?? "ChatGPT") + " · " + client.suffix(5)
@@ -132,7 +132,7 @@ struct PlanStream {
     // when offline. The verified subject stays bound to the issued client.
     func signOut(save:(Registration) throws -> Void = { try $0.save() },
                  revoke:(URLRequest) async throws -> Int = { request in
-                     let (_,response) = try await StudioNetwork.session.data(for:request)
+                     let (_,response) = try await NetworkSession.session.data(for:request)
                      return (response as? HTTPURLResponse)?.statusCode ?? 0
                  }) async throws -> Bool {
         guard var current = profile else { return true }
@@ -166,7 +166,7 @@ struct PlanStream {
         guard var current = profile,current.authorized else { throw StudioError("Connect a ChatGPT plan first.") }
         if current.expires.timeIntervalSinceNow < 90 {
             guard let refresh = current.refresh else { throw StudioError("Reconnect your ChatGPT account.") }
-            let result = try await StudioNetwork.object(PlanLogin.post(["grant_type":"refresh_token","client_id":current.client,
+            let result = try await NetworkSession.object(PlanLogin.post(["grant_type":"refresh_token","client_id":current.client,
                                                                        "refresh_token":refresh,"resource":PlanLogin.resource]))
             guard let token = result["access_token"] as? String,let lifetime = result["expires_in"] as? Double else { throw PlanLogin.invalid }
             current.access = token
@@ -182,7 +182,7 @@ struct PlanStream {
     func models() async throws -> [ModelOption] {
         var req = URLRequest(url:URL(string:PlanLogin.resource+"/models")!)
         req.setValue("Bearer " + (try await access()),forHTTPHeaderField:"Authorization")
-        let result = try await StudioNetwork.object(req)
+        let result = try await NetworkSession.object(req)
         let list = (result["models"] as? [[String:Any]] ?? []).compactMap { row -> ModelOption? in
             guard row["visibility"] as? String == "list",let id = row["slug"] as? String else { return nil }
             return ModelOption(id:id,label:row["display_name"] as? String ?? id)
@@ -202,7 +202,7 @@ struct PlanStream {
             "model":model,"store":false,"stream":true,"instructions":Recipe.instruction,
             "input":[["role":"user","content":prompt]]
         ])
-        let (bytes,response) = try await StudioNetwork.session.bytes(for:req)
+        let (bytes,response) = try await NetworkSession.session.bytes(for:req)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw StudioError("Check your ChatGPT plan limits and model access.") }
         var stream = PlanStream()
         for try await line in bytes.lines {

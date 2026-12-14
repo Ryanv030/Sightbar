@@ -9,6 +9,8 @@ private final class Host: NSObject, NSApplicationDelegate {
     private let meters = Instruments()
     private let library = WidgetLibrary()
     private let studio = StudioModel()
+    private var resumeStudio = false
+    private let releases = ReleaseChecker()
     private var refreshTimer: Timer?
     private var towerTimer: Timer?
     private var towerSubscription: AnyCancellable?
@@ -35,6 +37,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     private var lastReadings = [MenuReading]()
     private var lastLimit:CGFloat = 0
     private var lastMenuColor:Bool?
+    private var lastReleaseTag:String?
     private var lastMenuFrame = NSRect.zero
     private var menuSubscription:AnyCancellable?
 
@@ -50,6 +53,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.library.refresh(menuOnly:!self.shelf.isVisible)
+                self.releases.checkIfDue()
             }
         }
         towerSubscription = library.tower.objectWillChange.receive(on:RunLoop.main).sink { [weak self] _ in
@@ -67,15 +71,20 @@ private final class Host: NSObject, NSApplicationDelegate {
         model.available = (screen?.visibleFrame.width ?? 1200)-24
         if let path = argument("--row") ?? argument("--handle") {
             if let tab = argument("--tab").flatMap(Group.init(rawValue:)) { model.browsingApps = true; model.refresh(); model.choose(tab) }
+            if CommandLine.arguments.contains("--shortcuts") {
+                keys.bind = { _,_ in true }
+                keys.start()
+            }
             placeShelf()
             if let id = argument("--panel"), let item = (library.all + [.organize,.studio,.integrations]).first(where:{ $0.id == id }) {
-                showWidget(item,snapshotPath:path)
+                showWidget(item,snapshotPath:path,section:CommandLine.arguments.contains("--shortcuts") ? .shortcuts : .menu)
             } else {
                 snapshot(argument("--row") == nil ? handle : shelf,to:path)
             }
             return
         }
-        studio.onReturn = { [weak self] in self?.openStudio() }
+        releases.changed = { [weak self] in self?.updateMenu() }
+        releases.checkIfDue()
         installControl()
         menuSubscription = library.objectWillChange.receive(on:RunLoop.main).sink { [weak self] in
             guard let self else { return }
@@ -87,7 +96,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         registerShortcut()
         if CommandLine.arguments.contains("--diagnostics") {
             print("Sightbar",Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") ?? "",Bundle.main.bundlePath)
-            print("Hotkeys",shortcuts.keys.sorted(),quickKey.rawValue,library.focus.shortcut,library.bluetooth.shortcut,library.tower.shortcut)
+            print("Hotkeys",shortcuts.keys.sorted(),keys.label(.bar),library.focus.shortcut,library.bluetooth.shortcut,library.tower.shortcut)
             print("Accessibility",AXIsProcessTrusted(),"Widgets",library.all.count)
             fflush(stdout)
             DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
@@ -157,13 +166,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
     }
 
-    private enum QuickKey: String, CaseIterable {
-        case controlSpace = "⌃ Space", optionSpace = "⌥ Space", controlGrave = "⌃ `", off = "Off"
-        var key:Int { self == .controlGrave ? kVK_ANSI_Grave : kVK_Space }
-        var modifiers:Int { self == .optionSpace ? optionKey : controlKey }
-    }
-
-    private var quickKey: QuickKey = .off
+    private let keys = GlobalShortcuts()
     private var shortcuts: [UInt32:EventHotKeyRef] = [:]
     private var lastPress = 0.0
     private var lastShortcut: UInt32?
@@ -179,37 +182,41 @@ private final class Host: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { (NSApp.delegate as? Host)?.hotKey(key.id,at:GetEventTime(event)) }
             return noErr
         },1,&type,nil,nil)
-        guard result == noErr else { return }
-        bind(1,kVK_ANSI_B,controlKey | optionKey)
-        bind(3,kVK_ANSI_G,controlKey | optionKey)
-        if !bind(4,kVK_ANSI_F,controlKey | optionKey) {
-            library.focus.shortcut = bind(4,kVK_ANSI_F,controlKey | optionKey | shiftKey) ? "⌃⌥⇧F" : "Shortcut in use"
+        keys.bind = { [weak self] action,chord in
+            guard let self,result == noErr else { return false }
+            return self.bind(action.rawValue,chord)
         }
-        if !bind(5,kVK_ANSI_A,controlKey | optionKey) {
-            library.bluetooth.shortcut = bind(5,kVK_ANSI_A,controlKey | optionKey | shiftKey) ? "⌃⌥⇧A" : "Shortcut in use"
+        keys.changed = { [weak self] in
+            guard let self else { return }
+            self.library.focus.shortcut = self.keys.label(.focus)
+            self.library.bluetooth.shortcut = self.keys.label(.bluetooth)
+            self.library.tower.shortcut = self.keys.label(.tower)
         }
-        if !bind(6,kVK_ANSI_T,controlKey | optionKey) {
-            library.tower.shortcut = bind(6,kVK_ANSI_T,controlKey | optionKey | shiftKey) ? "⌃⌥⇧T" : "Shortcut in use"
-        }
-        let saved = UserDefaults.standard.string(forKey:"quickKey").flatMap(QuickKey.init(rawValue:)) ?? .optionSpace
-        if saved != .off {
-            for candidate in [saved,.controlSpace,.controlGrave] {
-                if bind(2,candidate.key,candidate.modifiers) { quickKey = candidate; break }
-            }
-        }
+        keys.start()
     }
 
-    @discardableResult private func bind(_ id:UInt32,_ code:Int,_ modifiers:Int) -> Bool {
+    private func bind(_ id:UInt32,_ chord:HotChord?) -> Bool {
+        guard let chord else {
+            if let old = shortcuts[id] {
+                guard UnregisterEventHotKey(old) == noErr else { return false }
+                shortcuts.removeValue(forKey:id)
+            }
+            return true
+        }
         var ref: EventHotKeyRef?
         let key = EventHotKeyID(signature:0x53474854,id:id)
-        guard RegisterEventHotKey(UInt32(code),UInt32(modifiers),key,GetApplicationEventTarget(),
+        guard RegisterEventHotKey(UInt32(chord.code),UInt32(chord.modifiers),key,GetApplicationEventTarget(),
                                   UInt32(kEventHotKeyExclusive),&ref) == noErr,let ref else { return false }
-        if let old = shortcuts[id] { UnregisterEventHotKey(old) }
+        if let old = shortcuts[id], UnregisterEventHotKey(old) != noErr {
+            UnregisterEventHotKey(ref)
+            return false
+        }
         shortcuts[id] = ref
         return true
     }
 
     private func hotKey(_ id:UInt32,at now:TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let action = ShortcutAction(rawValue:id), !keys.captureRegistered(action) else { return }
         guard lastShortcut != id || now-lastPress > 0.06 else { return }
         lastShortcut = id
         lastPress = now
@@ -240,6 +247,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             library.notes.refresh(recent:true) { [weak self] in
                 guard let self else { return }
                 let notes = self.library.notes
+                guard self.library.hasMenu(item) else { notes.clear(); return }
                 notes.copy { self.closeShelf() }
                 if !notes.status.isEmpty { self.showHint(notes.status) }
                 notes.clear()
@@ -282,21 +290,6 @@ private final class Host: NSObject, NSApplicationDelegate {
             let target = Widget.app(library.focus.id)
             if showing != target { showWidget(target) }
         }
-    }
-
-    @objc private func selectKey(_ sender:NSMenuItem) {
-        guard let choice = QuickKey(rawValue:sender.title),choice != quickKey else { return }
-        if choice == .off {
-            if let old = shortcuts.removeValue(forKey:2) { UnregisterEventHotKey(old) }
-        } else if !bind(2,choice.key,choice.modifiers) {
-            let alert = NSAlert()
-            alert.messageText = "That shortcut is already in use."
-            alert.informativeText = "Your previous shortcut is unchanged."
-            alert.runModal()
-            return
-        }
-        quickKey = choice
-        UserDefaults.standard.set(choice.rawValue,forKey:"quickKey")
     }
 
     private func floatingPanel(_ size: CGSize) -> NSPanel {
@@ -431,6 +424,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     private func closeShelf() {
+        if shelf?.isVisible == true { resumeStudio = showing == .studio && studio.awaitingReply }
         closeWidget()
         bubble?.orderOut(nil)
         shelf?.orderOut(nil)
@@ -468,7 +462,9 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openShelf(at click: NSPoint? = nil) {
+    private func openShelf(at click: NSPoint? = nil, resume:Bool = false) {
+        let returnToReply = resume && resumeStudio && studio.awaitingReply
+        resumeStudio = false
         if !shelf.isVisible {
             // Establish a fresh baseline after the slower background sampling interval.
             library.network.tick(visible:true)
@@ -493,6 +489,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             context.duration = 0.12
             shelf.animator().alphaValue = 1
         }
+        if returnToReply { showWidget(.studio) }
     }
 
     private func updateMenu() {
@@ -519,7 +516,8 @@ private final class Host: NSObject, NSApplicationDelegate {
             let margins = max(0,frame.width-button.bounds.width) + padding
             limit = min(limit,max(22,floor(frame.maxX-area.minX-margins)))
         }
-        guard strip == nil || readings != lastReadings || lastLimit != limit || lastMenuColor != library.menuColor else { return }
+        guard strip == nil || readings != lastReadings || lastLimit != limit || lastMenuColor != library.menuColor || lastReleaseTag != releases.available else { return }
+        lastReleaseTag = releases.available
         lastReadings = readings
         lastLimit = limit
         lastMenuColor = library.menuColor
@@ -528,8 +526,8 @@ private final class Host: NSObject, NSApplicationDelegate {
         let size = current.width+padding
         if status.length != size { status.length = size }
         button.imageScaling = .scaleNone
-        button.image = current.image(color:library.menuColor)
-        let labels = readings.map { $0.help }
+        button.image = current.image(color:library.menuColor,update:releases.available != nil)
+        let labels = (releases.available.map { ["Sightbar \($0) available"] } ?? []) + readings.map { $0.help }
         button.toolTip = (["Sightbar"] + labels + ["Right-click to customize"]).joined(separator:"\n")
         button.setAccessibilityLabel((["Sightbar"] + labels).joined(separator:", "))
     }
@@ -594,13 +592,14 @@ private final class Host: NSObject, NSApplicationDelegate {
         noteHandoff?.cancel()
         noteHandoff = nil
         guard detail != nil else { library.notes.clear(); return }
+        keys.begin(nil)
         detail?.orderOut(nil)
         detail = nil
         showing = nil
         if NSApp.isActive && shelf.isVisible { shelf.makeKey() }
     }
 
-    private func showWidget(_ kind:Widget,snapshotPath:String? = nil) {
+    private func showWidget(_ kind:Widget,snapshotPath:String? = nil,section:WidgetOrganizer.Section = .menu) {
         showHint(nil)
         if showing == kind { closeWidget(); return }
         let previous = showing
@@ -619,6 +618,11 @@ private final class Host: NSObject, NSApplicationDelegate {
         if kind == .integrations, case .custom(let id) = previous, !library.notes.enabled,
            library.design(id)?.readings.contains(.whisper) == true {
             requested = .whisper
+            returnTo = .custom(id)
+        }
+        if kind == .integrations, case .custom(let id) = previous, !library.bluetooth.gate.enabled,
+           library.design(id)?.usesBluetooth == true {
+            requested = .bluetooth
             returnTo = .custom(id)
         }
         if kind == .integrations || requested != nil {
@@ -640,16 +644,21 @@ private final class Host: NSObject, NSApplicationDelegate {
         } else if kind == .studio {
             root = AnyView(StudioView(model:studio,library:library,meters:meters,close:close,
                 open:{ [weak self] item in self?.showWidget(item) }))
-        } else if case .custom(let id) = kind, let design = library.design(id) {
-            if snapshotPath == nil && design.readings.contains(.whisper) { library.notes.refresh(recent:design.isNotes) }
-            root = AnyView(CustomPanel(id:id,design:design,meters:meters,library:library,studio:studio,
-                open:{ [weak self] item in self?.showWidget(item) },close:close))
+        } else if case .custom(let id) = kind, let record = library.record(id) {
+            if snapshotPath == nil, let design = record.active {
+                if design.readings.contains(.whisper) { library.notes.refresh(recent:design.isNotes && record.design.isNotes) }
+                library.refreshFeed(id)
+            }
+            root = AnyView(CustomPanel(id:id,original:record.design,meters:meters,library:library,studio:studio,
+                open:{ [weak self] item in
+                    if item == self?.showing { self?.closeWidget() }
+                    self?.showWidget(item)
+                },close:close))
         } else if kind == .organize {
-            if !studio.busy && !studio.hasDraft && studio.prompt.isEmpty { studio.start() }
-            root = AnyView(WidgetOrganizer(library:library,
+            root = AnyView(WidgetOrganizer(library:library,keys:keys,
                 open:{ [weak self] item in self?.showWidget(item) },
                 apps:{ [weak self] in self?.browseApps() },
-                settings:{ [weak self] in self?.options() },close:close))
+                settings:{ [weak self] in self?.options() },close:close,section:section))
         } else {
             root = AnyView(WidgetPanel(meters:meters,widget:kind,close:close,
                                openApp:{ [weak self] in self?.openRelated(kind) },
@@ -675,9 +684,19 @@ private final class Host: NSObject, NSApplicationDelegate {
         // Attach the panel's key handler before the first Tab after a cold
         // shortcut open, even if AppKit defers the first display pass.
         view.layoutSubtreeIfNeeded()
+        if kind == .organize {
+            window.capture = { [weak self] event in self?.keys.capture(event) ?? false }
+        }
+        if kind == .studio {
+            window.capture = { [weak window,weak studio] event in
+                studio?.clipboardShortcut(event,editingText:window?.firstResponder is NSTextView) ?? false
+            }
+        }
         window.key = { [weak self] event in
-            if event.keyCode == 53 { self?.closeWidget(); return true }
-            return false
+            guard let self, event.keyCode == 53 else { return false }
+            if kind == .studio && self.studio.awaitingReply { self.studio.cancelReply() }
+            else { self.closeWidget() }
+            return true
         }
         detail = window
         if let snapshotPath { snapshot(window,to:snapshotPath); return }
@@ -792,7 +811,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             if library.pinned.contains(target) { library.highlighted = ShelfStop(widget:target) }
             showWidget(target)
         } else if shelf.isVisible { closeShelf() }
-        else { openShelf(at:point) }
+        else { openShelf(at:point,resume:true) }
     }
 
     private func addOverflow(to menu:NSMenu) {
@@ -812,7 +831,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     private func toggleWindow() {
-        if shelf.isVisible { closeShelf() } else { openShelf() }
+        if shelf.isVisible { closeShelf() } else { openShelf(resume:true) }
     }
 
     private func options() {
@@ -826,25 +845,16 @@ private final class Host: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
         }
         action("Customize Sightbar…",#selector(editWidgets))
-        action("Widget Studio…",#selector(openStudio))
+        action("Custom Widget Studio…",#selector(openStudio))
+        if studio.awaitingReply { action("Paste widget into Studio…",#selector(pasteWidget)) }
         action("Integrations…",#selector(openIntegrations))
         action("Agent Control Tower" + (shortcuts[6] == nil ? "" : "  " + library.tower.shortcut),#selector(openTower))
         action("Bluetooth" + (shortcuts[5] == nil ? "" : "  " + library.bluetooth.shortcut),#selector(openBluetooth))
         action(library.focus.actionTitle + (shortcuts[4] == nil ? "" : "  " + library.focus.shortcut),#selector(applyFocus))
         action("Running apps",#selector(browseApps))
         menu.addItem(.separator())
-        let bindings = NSMenu()
-        for key in QuickKey.allCases {
-            let item = bindings.addItem(withTitle:key.rawValue,action:#selector(selectKey(_:)),keyEquivalent:"")
-            item.target = self
-            item.state = key == quickKey ? .on : .off
-        }
-        if shortcuts[1] != nil {
-            bindings.addItem(.separator())
-            bindings.addItem(withTitle:"Backup  ⌃⌥B",action:nil,keyEquivalent:"")
-        }
-        menu.addItem(withTitle:"Sunglasses shortcut · "+quickKey.rawValue,action:nil,keyEquivalent:"").submenu = bindings
-        if shortcuts[3] != nil { menu.addItem(withTitle:"Grok Bot  ⌃⌥G",action:nil,keyEquivalent:"") }
+        action("Keyboard Shortcuts…  " + keys.label(.bar),#selector(editShortcuts))
+        if let grok = keys.active[.grok] { menu.addItem(withTitle:"Grok Bot  " + grok.label,action:nil,keyEquivalent:"") }
         if native {
             action(library.menuColor ? "Use monochrome" : "Use Sightbar colors",#selector(toggleMenuColor))
             action(library.compact ? "Show persistent widgets" : "Glasses only",#selector(toggleCompact))
@@ -859,12 +869,20 @@ private final class Host: NSObject, NSApplicationDelegate {
         if !native { action("Center sunglasses",#selector(centerHandle)) }
         action(native ? "Use floating sunglasses" : "Use menu bar icon instead",#selector(switchControl))
         menu.addItem(.separator())
+        let updates = menu.addItem(withTitle:releases.available.map { "Updates · \($0) available" } ?? "Updates",action:nil,keyEquivalent:"")
+        let submenu = NSMenu()
+        releases.addItems(to:submenu)
+        updates.submenu = submenu
         action("Quit Sightbar",#selector(quit))
         menu.popUp(positioning:nil,at:NSEvent.mouseLocation,in:nil)
     }
 
     @objc private func openIntegrations() { openShelf(); showWidget(.integrations) }
     @objc private func openStudio() { openShelf(); showWidget(.studio) }
+    @objc private func pasteWidget() {
+        studio.pasteDesign()
+        openStudio()
+    }
     @objc private func openTower() { openShelf(); showWidget(.app(library.tower.id)) }
     @objc private func toggleTowerReading() {
         library.tower.showInHandle.toggle()
@@ -873,6 +891,10 @@ private final class Host: NSObject, NSApplicationDelegate {
     @objc private func openBluetooth() { openShelf(); showWidget(.app(library.bluetooth.id)) }
     @objc private func applyFocus() { hotKey(4) }
 
+    @objc private func editShortcuts() {
+        openShelf()
+        showWidget(.organize,section:.shortcuts)
+    }
     @objc private func editWidgets() {
         if !shelf.isVisible { openShelf() }
         if model.browsingApps { backToWidgets() }
@@ -894,12 +916,11 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
     @objc private func quit() { NSApp.terminate(nil) }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
-        if shelf != nil { openShelf() }
+        if shelf != nil { openShelf(resume:true) }
         return true
     }
     func applicationWillTerminate(_ notification: Notification) {
         library.network.setActive(false)
-        studio.shutdown()
         for ref in shortcuts.values { UnregisterEventHotKey(ref) }
     }
 }
@@ -907,6 +928,15 @@ private final class Host: NSObject, NSApplicationDelegate {
 @main
 struct Sightbar {
     @MainActor static func main() {
+        do {
+            if let output = try WidgetTools.run(Array(CommandLine.arguments.dropFirst())) {
+                print(output)
+                return
+            }
+        } catch {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+            exit(1)
+        }
         let app = NSApplication.shared
         let host = Host()
         app.setActivationPolicy(.accessory)

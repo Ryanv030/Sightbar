@@ -138,7 +138,7 @@ extension Checks {
         let design = Recipe(title:"Agents",tint:.lime,readings:[.working,.attention,.done],actions:[.tower],warnBelow:0)
         let copy = try Recipe.parse(design.json)
         precondition(copy == design && copy.actions.first?.panel == item)
-        precondition(library.install(copy,id:nil,pin:true) != nil && library.needsTower)
+        precondition(library.install(copy,id:nil,pin:true,grants:copy.permissions) != nil && library.needsTower)
         let example = try Recipe.parse(Data(contentsOf:URL(fileURLWithPath:"Examples/AgentDesk.json")))
         precondition(example.actions.contains(.tower) && example.readings.filter(\.isTower).count == 3)
         print("Passed T3 activity, pending requests, child agents, time filters, links, WAL isolation, failure states and Studio.")

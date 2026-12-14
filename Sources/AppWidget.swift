@@ -25,22 +25,30 @@ struct ShelfStop:Equatable {
     let tower:TowerWidget
     let notes:WhisperNotes
     let network:NetworkMeter
-    @Published private(set) var saved:[SavedWidget] { didSet { syncNetwork() } }
+    let metrics = MacMetrics()
+    private let feedReader = WidgetFeeds()
+    @Published private(set) var feeds:[UUID:WidgetFeed] = [:]
+    @Published private(set) var saved:[SavedWidget] { didSet {
+        let allowed = Set(saved.compactMap { $0.active?.readings.contains(.feed) == true ? $0.id : nil })
+        feedReader.retain(allowed)
+        feeds = feeds.filter { allowed.contains($0.key) }
+        syncMeters()
+    } }
     private let builtins:[Widget]
     var all:[Widget] { builtins + saved.map { .custom($0.id) } }
     private let defaults: UserDefaults
-    @Published private(set) var pinned: [Widget] { didSet { syncNetwork() } }
+    @Published private(set) var pinned: [Widget] { didSet { syncMeters() } }
     @Published private(set) var persistent:[Widget] { didSet {
         defaults.set(persistent.map(\.id),forKey:"persistentPins")
-        syncNetwork()
+        syncMeters()
     } }
     @Published var native:Bool { didSet {
         defaults.set(native,forKey:"nativeLauncher")
-        syncNetwork()
+        syncMeters()
     } }
     @Published var compact:Bool { didSet {
         defaults.set(compact,forKey:"compactLauncher")
-        syncNetwork()
+        syncMeters()
     } }
     @Published var menuColor:Bool { didSet { defaults.set(menuColor,forKey:"menuColor") } }
     var displayed:[Widget] { native && !compact ? persistent : [] }
@@ -53,11 +61,11 @@ struct ShelfStop:Equatable {
         })
     }
     @Published var showing: Widget? {
-        didSet { if showing != oldValue { notes.clear(); syncNetwork() } }
+        didSet { if showing != oldValue { notes.clear(); syncMeters() } }
     }
     @Published var highlighted:ShelfStop?
     func hasMenu(_ item:Widget) -> Bool {
-        if case .custom(let id) = item { return design(id)?.isNotes == true }
+        if case .custom(let id) = item { return record(id)?.design.isNotes == true && design(id)?.isNotes == true }
         return item == .app(focus.id)
     }
     var stops:[ShelfStop] {
@@ -109,11 +117,18 @@ struct ShelfStop:Equatable {
         menuColor = defaults.object(forKey:"menuColor") as? Bool ?? true
         let oldRPM = wasNative && (defaults.object(forKey:"showRPM") as? Bool ?? true)
         persistent = restore(defaults.stringArray(forKey:"persistentPins") ?? (oldRPM ? [Widget.fans.id] : []))
-        syncNetwork()
+        syncMeters()
     }
 
-    private func syncNetwork() {
-        network.setActive(customReadings.contains(where: { $0.isNetwork }))
+    private func syncMeters() {
+        let readings = Set(customReadings)
+        network.setActive(readings.contains(where: { $0.isNetwork }))
+        metrics.select(readings)
+    }
+
+    func sampleMetrics(visible:Bool) {
+        guard !metrics.selected.isEmpty else { return }
+        metrics.tick(visible:visible,menu:visible ? [] : Set(readings(displayed)))
     }
 
     func requiresAccess(_ item:Widget) -> Integration? {
@@ -144,26 +159,42 @@ struct ShelfStop:Equatable {
         case .app(let id): return lookup(id)?.title ?? id
         case .fans: return "Fan speeds"
         case .sound: return "Sound output"
-        case .custom(let id): return design(id)?.title ?? "My widget"
+        case .custom(let id): return record(id)?.design.title ?? "My widget"
         case .integrations: return "Integrations"
         case .studio: return "Widget Studio"
         case .organize: return "Customize Sightbar"
         }
     }
-    func design(_ id:UUID) -> Recipe? { saved.first { $0.id == id }?.design }
+    func record(_ id:UUID) -> SavedWidget? { saved.first { $0.id == id } }
+    // Only use the original recipe for managing a widget. All live surfaces,
+    // refresh scheduling and keyboard actions go through the filtered design.
+    func design(_ id:UUID) -> Recipe? { record(id)?.active }
+    func binding(_ id:UUID) -> String? {
+        guard design(id)?.actions.contains(.openApp) == true else { return nil }
+        return record(id)?.appID
+    }
+    func bind(_ app:String,to id:UUID) {
+        guard design(id)?.actions.contains(.openApp) == true, let index = saved.firstIndex(where:{ $0.id == id }) else { return }
+        saved[index].appID = app
+        defaults.set(try? JSONEncoder().encode(saved),forKey:"designs")
+    }
     func icon(_ item:Widget) -> String {
-        if case .custom(let id) = item { return design(id)?.readings.first?.symbol ?? "sparkles" }
+        if case .custom(let id) = item { return design(id)?.icon ?? "lock.fill" }
         if item == .app(tower.id) { return "antenna.radiowaves.left.and.right" }
         if item == .app(focus.id) { return "moon.fill" }
-        if item == .app(bluetooth.id) { return "airpodspro" }
+        if item == .app(bluetooth.id) { return "dot.radiowaves.left.and.right" }
         return item == .fans ? "fanblades.fill" : "speaker.wave.2.fill"
     }
-    @discardableResult func install(_ design:Recipe,id:UUID?,pin:Bool) -> Widget? {
+    @discardableResult func install(_ design:Recipe,id:UUID?,pin:Bool,grants:Set<String>) -> Widget? {
         guard design.valid else { return nil }
         let uuid = id ?? UUID()
         let item = Widget.custom(uuid)
-        if let index = saved.firstIndex(where:{ $0.id == uuid }) { saved[index].design = design }
-        else { saved.insert(SavedWidget(id:uuid,design:design),at:0) }
+        var widget = SavedWidget(id:uuid,design:design,grants:grants.intersection(design.permissions))
+        if let index = saved.firstIndex(where:{ $0.id == uuid }) {
+            if widget.active?.actions.contains(.openApp) == true { widget.appID = saved[index].appID }
+            if showing == item { notes.clear() }
+            saved[index] = widget
+        } else { saved.insert(widget,at:0) }
         defaults.set(try? JSONEncoder().encode(saved),forKey:"designs")
         if pin && !pinned.contains(item) {
             pinned.append(item)
@@ -226,10 +257,21 @@ struct ShelfStop:Equatable {
         let item = Widget.app(tower.id)
         return pinned.contains(item) || showing == item || customReadings.contains(where: { $0.isTower })
     }
+    func refreshFeed(_ id:UUID) {
+        guard design(id)?.readings.contains(.feed) == true else { return }
+        feedReader.refresh(id) { [weak self] value in
+            guard let self, self.design(id)?.readings.contains(.feed) == true else { return }
+            if self.feeds[id] != value { self.feeds[id] = value }
+        }
+    }
     func refresh(menuOnly:Bool = false) {
+        for case .custom(let id) in (menuOnly ? displayed : displayed + pinned + [showing].compactMap { $0 }) {
+            refreshFeed(id)
+        }
         let custom = menuOnly ? readings(displayed) : customReadings
+        sampleMetrics(visible:!menuOnly)
         if custom.contains(where: { $0.isTower }) { tower.refresh() }
-        if custom.contains(.airpods) { bluetooth.refresh() }
+        if custom.contains(where:\.isBluetooth) { bluetooth.refresh() }
         if custom.contains(.focus) || focus.active { focus.refresh() }
         if custom.contains(where:{ [.tokens,.codex,.week,.reset].contains($0) }) { tokens.refresh() }
         for entry in entries where displayed.contains(.app(entry.id)) ||

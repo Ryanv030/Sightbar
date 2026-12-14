@@ -10,9 +10,14 @@ if [[ ${1:-} == test || ${1:-} == smoke ]]; then
   for file in Sources/*.swift; do
     if [[ "$file" != "Sources/Main.swift" ]]; then sources+=("$file"); fi
   done
-  suite=Checks
-  if [[ "$1" == smoke ]]; then suite=Smoke; else sources+=(Tests/TowerChecks.swift); fi
-  compile "${sources[@]}" "Tests/$suite.swift" -o .build/checks
+  if [[ "$1" == test ]]; then
+    sources+=(Tests/TowerChecks.swift Experiments/StudioProviders/*.swift Tests/Checks.swift)
+  elif [[ ${2:-} == --local || ${2:-} == --codex ]]; then
+    sources+=(Experiments/StudioProviders/*.swift Experiments/ProviderSmoke.swift)
+  else
+    sources+=(Tests/Smoke.swift)
+  fi
+  compile "${sources[@]}" -o .build/checks
   shift
   exec .build/checks "$@"
 fi
@@ -20,7 +25,12 @@ bundle="${APP_OUTPUT:-Sightbar.app}"
 app="$bundle/Contents"
 mkdir -p "$app"/{Resources,MacOS}
 cp Info.plist "$app/"
-compile Sources/*.swift -o "$app/MacOS/Sightbar"
+if [[ ${SIGHTBAR_RELEASE:-0} == 1 ]]; then
+  target=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' Info.plist)
+  compile -O -whole-module-optimization -target "arm64-apple-macosx$target" Sources/*.swift -o "$app/MacOS/Sightbar"
+else
+  compile Sources/*.swift -o "$app/MacOS/Sightbar"
+fi
 icons=.build/Sightbar.iconset
 mkdir -p "$icons"
 "$app/MacOS/Sightbar" --icon .build/icon.png --compact-icon .build/icon-compact.png

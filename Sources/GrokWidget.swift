@@ -198,6 +198,7 @@ private struct GrokPanel: View {
                                         focus = true
                                     } label: {
                                         Text(entry.name).lineLimit(1).font(.system(size:12,weight:.semibold,design:.rounded))
+                                            .padding(.horizontal,8)
                                             .frame(maxWidth:.infinity).frame(height:30)
                                             .foregroundStyle(picked ? Color.ink : Color.cream)
                                             .background(picked ? Color.lime : Color.white.opacity(0.07),in:Capsule())

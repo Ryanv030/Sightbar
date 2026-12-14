@@ -10,12 +10,12 @@ Use macOS 27 or newer with the macOS 27 SDK. The project compiles directly with 
 ./build.sh test
 ./build.sh smoke
 ./build.sh
-open Sightbar.app
+open "Sightbar Dev.app"
 ```
 
 Tests cover widget validation, shortcuts and selection, pin order, integration permissions, Focus, Bluetooth parsing, fan formats and presets, local cache readers, T3 counts and isolated fixtures for the earlier provider experiment. Smoke tests the clipboard handoff with an isolated pasteboard, synthetic replies and temporary settings. Neither test requires a provider login. The GitHub workflow also builds the bundle on a hosted Mac. Compiling on an earlier SDK does not establish runtime support for an earlier macOS version.
 
-To build into a separate directory, use `APP_OUTPUT=.build/stage/Sightbar.app ./build.sh`. Quit an older copy before launching another one. Save any in-memory drafts before quitting. macOS may ask you to reapprove Accessibility for a changed build.
+Ordinary builds produce `Sightbar Dev.app` with a separate bundle identifier, preferences and Accessibility identity. To build into a separate directory, use `APP_OUTPUT=".build/stage/Sightbar Dev.app" ./build.sh`. Quit an older copy before launching another one. Save any in-memory drafts before quitting. macOS may ask you to reapprove Accessibility for a changed build.
 
 ### Optional provider checks
 

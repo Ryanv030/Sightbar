@@ -167,11 +167,12 @@ struct Traffic: Codable, Equatable {
 struct NetworkRatesBadge:View {
     let down:String
     let up:String
+    let design:Recipe
 
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
-            rate(down,"arrow.down",.lime)
-            rate(up,"arrow.up",.violet)
+            rate(down,"arrow.down",design.firstTint)
+            rate(up,"arrow.up",design.secondTint)
         }
         .font(.system(size:12,weight:.bold,design:.rounded))
         .monospacedDigit()

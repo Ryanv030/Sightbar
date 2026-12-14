@@ -89,13 +89,19 @@ This integration reads local T3 Code desktop metadata from `~/.t3/userdata/envir
 
 **Automatic** and **Full blast** select [Macs Fan Control presets](https://crystalidea.com/macs-fan-control/fan-presets) for all fans. Enable its menu bar icon and allow Sightbar in Accessibility. Sightbar can start Macs Fan Control minimized. The menu can briefly appear while Sightbar locates the two English preset names and checks which is marked. If the switch is unconfirmed, check the active preset in Macs Fan Control. Sightbar never retries the preset press automatically. Switching presets can discard unsaved custom fan settings.
 
+### Check menu access
+
+Right-click the sunglasses and choose **Check Menu Access**. This read-only check shows the running app path, whether macOS grants Accessibility, whether Finder’s menu bar responds, and whether Macs Fan Control exposes a usable menu button. A missing button can mean its icon is hidden or the app is unresponsive. Check its settings before changing Accessibility. The check leaves your preset alone.
+
+If Accessibility is off, enable the installed copy in **System Settings → Privacy & Security → Accessibility**, quit Sightbar and reopen it from Applications. Official builds use the same Developer ID team and bundle identifier. Sightbar Dev has separate permissions.
+
 ## Widget Studio
 
 Open **Sliders → Create custom widget** or right-click the sunglasses and choose **Custom Widget Studio**.
 
 **Start from scratch** to combine your own readings and actions. Give the widget a name, choose a symbol and color, and use **Bar badge** to select the main reading. **Warn below** changes the color of low percentages.
 
-Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi**. The cards use sample values. Edit any part of the design and choose **Add to bar**. Review the readings and buttons, then choose **Save access**. For Bluetooth, also enable **Bluetooth** in **Integrations**. The custom widget shows connected and paired counts and has a **Manage devices** button. Open **More templates** for four more built-in options.
+Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi**. The cards use sample values. Set a name and colors, then choose **Add to bar**. Review the readings and buttons, then choose **Save access**. For Bluetooth, also enable **Bluetooth** in **Integrations**. The custom widget shows connected and paired counts and has a **Manage devices** button. Open **More templates** for four more built-in options.
 
 - **Date & time** shows the time in the bar and the date in the panel.
 - **Free space & uptime** shows available disk space and how long your Mac has been running.
@@ -103,6 +109,12 @@ Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi
 - **Data usage** shows how much data your Mac has transferred today and since your last session reset.
 
 For designs that use specific apps or accessories, choose **Import** and select a [widget design](../WIDGETS.md#shareable-designs).
+
+### Adjust a template
+
+Choose **Edit** on a saved template to change its name or colors. **Customize readings & buttons** opens the full editor with those changes intact. Designs with custom combinations open directly in the editor. Appearance changes keep existing access choices. Adding a new reading or button triggers a review before saving. You can always review grants from **Access** on the saved widget.
+
+<p align="center"><img src="widget-settings.png" width="612" alt="CPU and GPU settings with paired chart colors and a shortcut to the full editor"></p>
 
 ### Get ideas from any assistant
 
@@ -115,7 +127,7 @@ For designs that use specific apps or accessories, choose **Import** and select 
 
 **Copy again** copies the prompt without changing the text in the box. **Back** or **Escape** clears the box and returns to your original design. If you already have widget code, choose **Paste widget** at the top of Studio to preview it directly.
 
-For revisions, choose **Edit** on the widget and **Copy prompt** to include its design. A successful preview updates your draft. **Swap versions** lets you compare it with the previous draft. Choose **New** to start a separate widget. **Import** opens a separate design from a JSON file. **Export** saves a [portable design](../WIDGETS.md).
+For revisions, choose **Edit**. If you see the template settings, choose **Customize readings & buttons**. Choose **Copy prompt** to include the current design. A successful preview updates your draft. **Swap versions** lets you compare it with the previous draft. Choose **New** to start a separate widget. **Import** opens a separate design from a JSON file. **Export** saves a [portable design](../WIDGETS.md).
 
 ### Connect local apps and data
 
@@ -159,7 +171,7 @@ Enable the source in **Integrations**, then open or pin **Grok Bot** or **Token 
 **Grok Bot** loads the visible bots in the desktop app's local roster for the signed-in account. No shared links are needed. It reads only the relevant desktop status, account slot, selection and roster files. This cache format is unofficial and may change. The picker remembers the last selected bot. Each bot has a separate in-memory draft.
 
 - **Review in Grok** uses the [documented prompt link](https://docs.grok.com/grok-bot/deep-links) to fill an empty composer. Grok replaces line breaks with spaces. Avoid secrets in URL drafts.
-- **Open Settings** goes to macOS Accessibility. **Show Sightbar** reveals this exact copy in Finder. If Sightbar is already enabled but the widget still says **Accessibility needed**, remove the outdated entry and add this copy with the plus button. Open the widget again with Control–Option–G. The widget rechecks access on opening, when active and once a second while visible. Setup never submits a message.
+- **Open Settings** goes to macOS Accessibility. **Show Sightbar** reveals this exact copy in Finder. If Sightbar is already enabled but the widget still says **Accessibility needed**, quit and reopen the installed copy, then choose **Check Menu Access** from the sunglasses menu. Open the widget again with Control–Option–G. The widget rechecks access on opening, when active and once a second while visible. Setup never submits a message.
 - **Send to …** hands off the selected bot ID and message to Grok Bot. Sightbar uses Accessibility to check the chat heading, exact draft and English Send control before pressing once. Grok may come forward. If verification fails or the chat already has a different draft, check the chat manually. Sightbar never retries a send. A cleared composer indicates submission. Only Grok can confirm delivery.
 - The integration uses the installed Grok Bot app. No bot credentials or chat transcripts are required. An app update or localized interface may prevent automated sending.
 

@@ -83,6 +83,11 @@ extension SavedWidget {
         let legacy = design.permissions.subtracting(newReadings.map(\.accessKey) + [Recipe.Action.openApp.accessKey])
         return design.permissions.intersection(grants ?? legacy)
     }
+    // Cosmetic changes and removals can only narrow an existing approval.
+    func retainedAccess(for draft:Recipe) -> Set<String>? {
+        guard draft.permissions.isSubset(of:design.permissions) else { return nil }
+        return allowed.intersection(draft.permissions)
+    }
     var active:Recipe? {
         let keys = allowed
         var result = design
@@ -127,6 +132,11 @@ extension SavedWidget {
 }
 
 extension StudioModel {
+    func accessForSave(_ design:Recipe,current:SavedWidget?) -> Set<String>? {
+        if let retained = current?.retainedAccess(for:design) { return retained }
+        return review(design,current:current)
+    }
+
     func review(_ design:Recipe,current:SavedWidget?) -> Set<String>? {
         let review = WidgetAccessReview(design,current:current)
         fileDialog = true

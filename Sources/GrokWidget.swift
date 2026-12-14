@@ -235,7 +235,7 @@ private struct GrokPanel: View {
                         .foregroundStyle(bot.trusted ? Color.lime : .orange).frame(height:18)
                     Text(failed ? "Couldn’t open Grok Bot." : bot.notice ?? (bot.trusted
                         ? "Send checks the selected bot and draft in Grok first."
-                        : "Already enabled? Remove the old entry and add this copy of Sightbar with + in Accessibility."))
+                        : "Enable this copy of Sightbar in Accessibility. If it’s already on, quit and reopen Sightbar."))
                         .foregroundStyle(failed || bot.uncertain ? Color.orange : Color.dim)
                         .frame(maxWidth:.infinity,alignment:.leading).lineLimit(3).frame(height:46,alignment:.top)
                 }

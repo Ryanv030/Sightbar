@@ -21,7 +21,7 @@ Open [**GitHub Releases**](https://github.com/Ryanv030/Sightbar/releases) and lo
 
 Requires macOS 27 or later. Unzip the download, quit any running copy of Sightbar and drag **Sightbar.app** into **Applications**. Open it there and click the sunglasses in the menu bar.
 
-Official app ZIPs use Developer ID signing and Apple notarization. If you previously built Sightbar yourself, macOS may ask you to grant access again when you switch. For menu clicks and fan controls, check **System Settings → Privacy & Security → Accessibility**. Enable the copy from Applications. Subsequent official updates use the same app identity.
+Official app ZIPs use Developer ID signing and Apple notarization. If you previously built Sightbar yourself, macOS may ask you to grant access again when you switch. For menu clicks and fan controls, check **System Settings → Privacy & Security → Accessibility**. Enable the copy from Applications. Subsequent official updates use the same app identity. Right-click the glasses and choose **Check Menu Access** to see whether Sightbar can reach the menu bar and Macs Fan Control.
 
 ### Build and run
 
@@ -31,10 +31,10 @@ For development, use Xcode with the macOS 27 SDK or matching command line tools.
 git clone https://github.com/Ryanv030/Sightbar.git
 cd Sightbar
 ./build.sh
-open Sightbar.app
+open "Sightbar Dev.app"
 ```
 
-The script builds a development copy in the project directory. Keep it separate from the installed release. A rebuild can change its signing identity and trigger new permission requests.
+The script builds Sightbar Dev with separate preferences and a separate bundle identifier. Quit the installed release before testing it so the two copies do not compete for global shortcuts. Development copies may need new permission grants after a rebuild.
 
 **Installing Sightbar for someone?** Once the bar opens, [walk them through menu bar setup](#for-installing-agents) in chat. Sightbar won’t prompt them automatically.
 
@@ -73,7 +73,7 @@ Choose **Sliders → Create custom widget**. Try making [Desk check](Examples/De
 2. Pick an idea and copy the widget code. Press your bar shortcut or click the sunglasses to return. Paste into the box (⌘V) and choose **Preview widget** (⌘Return).
 3. Try the sample preview, edit the design and choose **Add to bar** or **Save to library**. Review the readings and buttons before you enable them.
 
-**On your own** — Pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi** under **Mac widgets**. Edit the design or choose **Add to bar** as it is. Choose **Start from scratch** to combine up to four readings and three buttons. **More templates** includes Date & time, Free space & uptime, Volume & mute and Data usage. These work without extra apps or accessories. The editor works offline. You can [share the finished design](WIDGETS.md) without including your live data, app bindings or permissions.
+**On your own** — Pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi** under **Mac widgets**. Adjust the name and colors or choose **Add to bar** as it is. **Customize readings & buttons** opens the full editor. Choose **Start from scratch** to combine up to four readings and three buttons. **More templates** includes Date & time, Free space & uptime, Volume & mute and Data usage. These work without extra apps or accessories. The editor works offline. You can [share the finished design](WIDGETS.md) without including your live data, app bindings or permissions.
 
 <p align="center"><img src="Docs/custom-widget.png" width="612" alt="Desk check widget editor with a free space badge, a sample preview, and Focus and volume buttons"></p>
 
@@ -145,7 +145,7 @@ Check **Sliders → Library** first. If the widget exists, pin it under **Active
 
 Preview it, then choose **Add to bar** for Active or **Save to library** for later pinning. The persistent strip normally shows the value as text. For a different icon, use the menu beside the widget name or change the optional `symbol` field. The user reviews each reading and action before saving. Leave that choice to them.
 
-**If you’re the agent**, run `Sightbar.app/Contents/MacOS/Sightbar --widget-guide` to get this build’s supported IDs. Validate the file with `Sightbar.app/Contents/MacOS/Sightbar --validate-widget Examples/DeskCheck.json`. Offer the design for review. To open an installed app, use `openApp` and have the user link it locally. To show a count from another tool, first agree on a [local source](WIDGETS.md#connect-a-local-value) and who will keep it updated. Explain any extra permissions and get approval before setting up a producer.
+**If you’re the agent**, run `/Applications/Sightbar.app/Contents/MacOS/Sightbar --widget-guide` to get this build’s supported IDs. Validate the file with `/Applications/Sightbar.app/Contents/MacOS/Sightbar --validate-widget Examples/DeskCheck.json`. Offer the design for review. To open an installed app, use `openApp` and have the user link it locally. To show a count from another tool, first agree on a [local source](WIDGETS.md#connect-a-local-value) and who will keep it updated. Explain any extra permissions and get approval before setting up a producer.
 
 **For a custom layout, app logo or new native action**, adapt the [native Downloads example](WIDGETS.md#native-extensions).
 

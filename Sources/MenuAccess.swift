@@ -1,5 +1,48 @@
 import AppKit
 
+// Check the caller's actual trust and read only the handles needed to distinguish
+// a system permission problem from a missing or nonresponsive menu extra.
+struct MenuAccessReport:Sendable {
+    enum Fan:Sendable { case unchecked, notRunning, unavailable, ready }
+    let trusted:Bool
+    let finderMenu:Bool
+    let fan:Fan
+
+    @MainActor static func check() async -> Self {
+        guard AXIsProcessTrusted() else { return Self(trusted:false,finderMenu:false,fan:.unchecked) }
+        let finder = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").first?.processIdentifier
+        let control = NSRunningApplication.runningApplications(withBundleIdentifier:Instruments.fanApp).first?.processIdentifier
+        return await Task.detached(priority:.userInitiated) {
+            let menu = finder.map { pid in
+                let app = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(app,0.5)
+                var bar:CFTypeRef?
+                guard AXUIElementCopyAttributeValue(app,kAXMenuBarAttribute as CFString,&bar) == .success,
+                      let bar else { return false }
+                return CFGetTypeID(bar) == AXUIElementGetTypeID()
+            } ?? false
+            return Self(trusted:true,finderMenu:menu,fan:control.map(checkFan) ?? .notRunning)
+        }.value
+    }
+
+    var title:String { trusted ? "Accessibility is on" : "Accessibility is off" }
+    var details:String {
+        guard trusted else {
+            return "Enable this copy of Sightbar in System Settings → Privacy & Security → Accessibility, then quit and reopen Sightbar."
+        }
+        let menus = finderMenu ? "Sightbar can reach Finder’s menu bar. Individual apps decide which menu controls they expose."
+                               : "Finder’s menu bar didn’t respond. Try again after reopening Sightbar."
+        let fans:String
+        switch fan {
+        case .ready: fans = "The Macs Fan Control menu button is available. No preset was changed."
+        case .unavailable: fans = "Sightbar can’t reach the fan menu button. Check the menu bar icon in Macs Fan Control and the Menu Bar section of System Settings."
+        case .notRunning: fans = "Macs Fan Control isn’t running. Start it to check its menu button."
+        case .unchecked: return menus
+        }
+        return menus + "\n\n" + fans
+    }
+}
+
 enum Launcher {
     // Reopening an existing app lets it restore minimized/closed windows.
     // Prefer real menu bar controls for both regular and accessory apps.

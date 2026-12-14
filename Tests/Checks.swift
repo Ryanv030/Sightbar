@@ -104,6 +104,22 @@ import Carbon.HIToolbox
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
         let id = UUID()
+        let restricted = SavedWidget(id:id,design:.processors,grants:[Recipe.Reading.cpu.accessKey])
+        var styled = Recipe.processors
+        styled.title = "Machine load"
+        styled.tint = .pink
+        precondition(StudioModel().accessForSave(styled,current:restricted) == [Recipe.Reading.cpu.accessKey])
+        precondition(SavedWidget(id:id,design:.processors,grants:[]).retainedAccess(for:styled) == [])
+        styled.readings = [.gpu]
+        precondition(restricted.retainedAccess(for:styled) == [])
+        styled.actions = [.mute]
+        precondition(restricted.retainedAccess(for:styled) == nil)
+        precondition(restricted.retainedAccess(for:.wifi) == nil)
+        let blocked = MenuAccessReport(trusted:false,finderMenu:false,fan:.unchecked)
+        let missing = MenuAccessReport(trusted:true,finderMenu:true,fan:.unavailable)
+        let ready = MenuAccessReport(trusted:true,finderMenu:true,fan:.ready)
+        precondition(blocked.title != ready.title && missing.title == ready.title)
+        precondition(ready.details != missing.details && !missing.details.contains("remove"))
         let legacy = SavedWidget(id:id,design:.whisper)
         defaults.set(try JSONEncoder().encode([legacy]),forKey:"designs")
         let bar = WidgetLibrary(defaults:defaults)

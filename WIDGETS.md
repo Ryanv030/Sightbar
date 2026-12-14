@@ -15,7 +15,7 @@ No build tools or model are needed. Export from a saved widget or from Studio. D
 | warnBelow | Integer from 0 through 100 for battery, AirPods and Codex percentages. Use zero to disable warnings |
 | symbol | Optional SF Symbol from the icon picker or the list in `--widget-guide`. Omit it for the automatic icon. |
 
-**Access** is local to each saved widget. On save, review every reading and button. Unchecked items stay in the editable design but disappear from the live widget. When no readings are allowed, the widget pauses. Open a paused widget to change **Access**. Existing widgets retain their previously available features. Exports never include approvals, live values, local folders or app bindings.
+**Access** is local to each saved widget. The first save and newly requested permissions prompt for review. Renames, color changes and removing features preserve the existing choices for everything you keep. Unchecked items stay in the editable design but disappear from the live widget. When no readings are allowed, the widget pauses. Open a paused widget to change **Access**. Existing widgets retain their previously available features. Exports never include approvals, live values, local folders or app bindings.
 
 Importing a recipe never grants access. Choose **Integrations** from the sunglasses menu to turn on a source. The `btConnected` and `btPaired` counts, `airpods` reading and `bluetooth` action require Bluetooth. The `tokens`, `week`, `codex` and `reset` readings require Token Meter. Agent readings require T3 Code. The `whisper` reading previews the latest Whisper Notes transcript in an opened widget. The `copyNote` action requires that reading and copies the full displayed note. When these are the only reading and action, the badge copies the latest note and its chevron opens up to five recent notes from the selected folder. Studio substitutes a sample. See [setup](Docs/Guide.md#whisper-notes).
 
@@ -99,7 +99,7 @@ import SwiftUI
 ```
 
 2. Add `DownloadsWidget()` to the entries array in [AppWidget.swift](Sources/AppWidget.swift). Give each widget a unique ID. Using the associated app's bundle ID connects its icon to the panel.
-3. Run `./build.sh test`. Quit the previous copy, run `./build.sh` and then `open Sightbar.app`.
+3. Run `./build.sh test`. Quit the previous copy, run `./build.sh` and then `open "Sightbar Dev.app"`.
 
 The host gives app badges 118 × 34 points. The active widget bar pages across the display when needed. The sliders button lists both pinned and unpinned widgets. Users can open, reorder and pin widgets there. The host refreshes pinned widgets at launch and on opening, and refreshes pinned or open widgets on app changes and every 15 seconds while visible. It also refreshes a widget when its panel opens. Make refresh cheap, perform slow work off the main thread and publish results on the main actor. Keep user actions inside explicit buttons. A widget should tell users when its data is stale or unavailable.
 

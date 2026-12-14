@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
     @Published var design = Recipe.blank
     @Published private(set) var editing:UUID?
     @Published private(set) var designing = false
+    @Published private(set) var template:Recipe?
+    func showEditor() { template = nil }
     @Published private(set) var awaitingReply = false
     // Keep the text here while the popover closes on the trip to chat.
     @Published private(set) var replyText = ""
@@ -20,10 +22,15 @@ import UniformTypeIdentifiers
         self.design = design ?? .blank
         designing = design != nil
         editing = id
+        // Saved designs predate templates. Preserve the simpler view after a rename or recolor.
+        template = design.flatMap { draft in
+            Recipe.starters.first { $0.readings == draft.readings && $0.actions == draft.actions }
+        }
         previous = nil
         cancelReply()
     }
     func revise(_ design:Recipe) {
+        showEditor()
         previous = self.design.valid ? self.design : nil
         self.design = design
         designing = true
@@ -106,6 +113,7 @@ import UniformTypeIdentifiers
         do {
             let design = try WidgetTools.load(url)
             start(design:design)
+            showEditor()
         } catch { message = error.localizedDescription; self.error = true }
     }
     func export(_ design:Recipe) {

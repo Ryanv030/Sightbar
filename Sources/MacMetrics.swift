@@ -182,10 +182,11 @@ extension Recipe.Reading {
 
 struct LoadBadge:View {
     let cpu,gpu:String
+    let design:Recipe
     var body:some View {
         VStack(spacing:0) {
-            row("CPU",cpu,.lime)
-            row("GPU",gpu,.violet)
+            row("CPU",cpu,design.firstTint)
+            row("GPU",gpu,design.secondTint)
         }.frame(width:80).monospacedDigit().accessibilityElement(children:.combine)
     }
     private func row(_ title:String,_ value:String,_ tint:Color) -> some View {
@@ -201,7 +202,7 @@ struct LoadHistory:View {
     let metric:Recipe.Reading
     let text:String
     let values:[Int?]
-    private var tint:Color { metric == .cpu ? .lime : .violet }
+    let tint:Color
     var body:some View {
         VStack(spacing:6) {
             HStack {

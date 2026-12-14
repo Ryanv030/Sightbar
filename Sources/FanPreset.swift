@@ -117,6 +117,15 @@ private final class FanMenu {
         return buttons.count == 1 ? buttons.first : nil
     }
 
+    // Probe the exact status item the toggle needs, without pressing it.
+    func checkButton() -> MenuAccessReport.Fan {
+        guard let button = statusButton() else { return .unavailable }
+        var actions:CFArray?
+        guard AXUIElementCopyActionNames(button,&actions) == .success,
+              let names = actions as? [String], names.contains(kAXPressAction) else { return .unavailable }
+        return .ready
+    }
+
     private func marked(_ item:AXUIElement) -> Bool {
         guard let mark = read(item,kAXMenuItemMarkCharAttribute) as? String else { return false }
         return !mark.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
@@ -212,6 +221,10 @@ private final class FanMenu {
     }
 }
 
+extension MenuAccessReport {
+    static func checkFan(_ pid:pid_t) -> Fan { FanMenu(pid:pid).checkButton() }
+}
+
 @MainActor final class FanControls: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var note:String?
@@ -255,8 +268,8 @@ private final class FanMenu {
                 confirmed = target
                 note = outcome == .already ? "\(title) is already selected." : "\(title) selected in Macs Fan Control."
             case .permission: trusted = false; note = nil
-            case .noIcon: note = "Enable the Macs Fan Control menu bar icon in its preferences."
-            case .noMenu: note = "The fan menu didn’t open. Check the icon and Accessibility access."
+            case .noIcon: note = "Can’t reach the Macs Fan Control icon. Right-click the glasses → Check Menu Access."
+            case .noMenu: note = "Macs Fan Control didn’t open its menu. Right-click the glasses → Check Menu Access."
             case .disabled: note = "Macs Fan Control disabled that preset. Check the app."
             case .missing: note = "Can’t find both presets. Check the Macs Fan Control menu bar icon and language."
             case .uncertain: note = "Couldn’t confirm the switch. Check Macs Fan Control."

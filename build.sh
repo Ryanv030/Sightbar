@@ -21,7 +21,11 @@ if [[ ${1:-} == test || ${1:-} == smoke ]]; then
   shift
   exec .build/checks "$@"
 fi
-bundle="${APP_OUTPUT:-Sightbar.app}"
+# Keep ad hoc local builds out of the release's bundle and privacy identity.
+bundle="${APP_OUTPUT:-Sightbar Dev.app}"
+if [[ ${SIGHTBAR_RELEASE:-0} == 1 ]]; then
+  bundle="${APP_OUTPUT:-Sightbar.app}"
+fi
 app="$bundle/Contents"
 mkdir -p "$app"/{Resources,MacOS}
 cp Info.plist "$app/"
@@ -29,6 +33,8 @@ if [[ ${SIGHTBAR_RELEASE:-0} == 1 ]]; then
   target=$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' Info.plist)
   compile -O -whole-module-optimization -target "arm64-apple-macosx$target" Sources/*.swift -o "$app/MacOS/Sightbar"
 else
+  plutil -replace CFBundleIdentifier -string io.github.sightbar.app.dev "$app/Info.plist"
+  plutil -replace CFBundleName -string "Sightbar Dev" "$app/Info.plist"
   compile Sources/*.swift -o "$app/MacOS/Sightbar"
 fi
 icons=.build/Sightbar.iconset

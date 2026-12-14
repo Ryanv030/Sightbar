@@ -99,7 +99,7 @@ import Carbon.HIToolbox
         precondition(studio.replyText.isEmpty && !studio.awaitingReply)
         precondition(!studio.designing && studio.editing == nil && studio.previous == nil)
         studio.start(design:.blank)
-        precondition(studio.designing && !studio.design.valid)
+        precondition(studio.designing && !studio.design.valid && studio.template == nil)
         precondition(Recipe.macTemplates == [.network,.bluetooth,.processors,.wifi])
         precondition(Recipe.macTemplates.allSatisfy { $0.valid && !$0.readings.contains(.airpods) })
         precondition(Recipe.macTemplates.flatMap(\.readings).allSatisfy { NSImage(systemSymbolName:$0.symbol,accessibilityDescription:nil) != nil })
@@ -111,10 +111,31 @@ import Carbon.HIToolbox
         precondition(Set(Recipe.starters.map(\.title)).count == Recipe.starters.count)
         precondition(Set(Recipe.moreTemplates.flatMap(\.readings)) == nativeReadings)
         precondition(Set(Recipe.moreTemplates.flatMap(\.actions)) == nativeActions)
-        for template in Recipe.moreTemplates {
+        for template in Recipe.starters {
             precondition(template.valid && NSImage(systemSymbolName:template.icon,accessibilityDescription:nil) != nil)
             studio.start(design:template)
-            precondition(studio.design == template && studio.designing && studio.editing == nil)
+            precondition(studio.design == template && studio.designing && studio.editing == nil && studio.template == template)
+            studio.design.title = "My widget"
+            studio.design.tint = .pink
+            let changed = studio.design
+            studio.start(id,design:changed)
+            precondition(studio.template == template)
+            studio.showEditor()
+            precondition(studio.template == nil && studio.design == changed && studio.editing == id)
+        }
+        studio.start(design:.processors)
+        studio.revise(.network)
+        precondition(studio.template == nil && studio.previous == .processors)
+        var expanded = Recipe.processors
+        expanded.actions = [.mute]
+        studio.start(id,design:expanded)
+        precondition(studio.template == nil)
+        for template in [Recipe.network,Recipe.processors] {
+            precondition(template.firstTint == .lime && template.secondTint == .violet)
+            for tint in Recipe.Tint.allCases {
+                let pair = template.colors(for:tint)
+                precondition(pair.first != pair.second)
+            }
         }
         // Integration designs remain importable even though they are absent from the menu.
         paste(String(decoding:Recipe.whisper.json,as:UTF8.self))

@@ -173,6 +173,21 @@ struct Recipe: Codable,Equatable {
         .init(title:"Data usage",tint:.lime,readings:[.dataToday,.session],actions:[],warnBelow:0)
     ]
     static let starters = moreTemplates + macTemplates
+
+    // Use the existing tint field so saved and exported designs keep their format.
+    func colors(for selection:Tint) -> (first:Color,second:Color,label:String) {
+        let partner:Tint
+        switch selection {
+        case .lime,.pink: partner = .lavender
+        case .lavender,.sky: partner = .lime
+        case .peach: partner = .sky
+        }
+        let (first,second) = pairedLoad ? (partner,selection) : (selection,partner)
+        return (first.color,second.color,first.rawValue.capitalized + " and " + second.rawValue)
+    }
+    var firstTint:Color { colors(for:tint).first }
+    var secondTint:Color { colors(for:tint).second }
+
     var valid:Bool {
         title == title.trimmingCharacters(in:.whitespacesAndNewlines) && (1...32).contains(title.count)
         && !title.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
@@ -400,11 +415,11 @@ struct RecipeContent: View {
             let reader = Readings(meters:meters,library:library)
             if badge && design.pairedLoad {
                 LoadBadge(cpu:reader.value(.cpu,now:context.date,preview:preview).text,
-                          gpu:reader.value(.gpu,now:context.date,preview:preview).text)
+                          gpu:reader.value(.gpu,now:context.date,preview:preview).text,design:design)
             } else if badge && design.pairedRates {
                 NetworkRatesBadge(
                     down:reader.value(.download,now:context.date,id:id,preview:preview).text,
-                    up:reader.value(.upload,now:context.date,id:id,preview:preview).text)
+                    up:reader.value(.upload,now:context.date,id:id,preview:preview).text,design:design)
             } else if badge,let first = design.readings.first {
                 let value = reader.value(first,now:context.date,id:id,preview:preview)
                 HStack(spacing:6) {
@@ -422,7 +437,8 @@ struct RecipeContent: View {
                     ForEach(design.readings,id:\.self) { metric in
                         if design.pairedLoad {
                             LoadHistory(metric:metric,text:reader.value(metric,now:context.date,preview:preview).text,
-                                        values:preview ? metric.sampleHistory : metrics.history.map { metric == .cpu ? $0.cpu : $0.gpu })
+                                        values:preview ? metric.sampleHistory : metrics.history.map { metric == .cpu ? $0.cpu : $0.gpu },
+                                        tint:metric == .cpu ? design.firstTint : design.secondTint)
                         } else if metric == .whisper {
                             WhisperPreview(notes:notes,lines:open == nil ? (design.readings.count == 4 ? 1 : 2) : 5,tint:design.tint.color,
                                            preview:open == nil,settings:{ open?(.integrations) })

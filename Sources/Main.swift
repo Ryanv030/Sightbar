@@ -98,6 +98,13 @@ private final class Host: NSObject, NSApplicationDelegate {
             print("Sightbar",Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") ?? "",Bundle.main.bundlePath)
             print("Hotkeys",shortcuts.keys.sorted(),keys.label(.bar),library.focus.shortcut,library.bluetooth.shortcut,library.tower.shortcut)
             print("Accessibility",AXIsProcessTrusted(),"Widgets",library.all.count)
+            if CommandLine.arguments.contains("--check-menu-access") {
+                Task {
+                    let report = await MenuAccessReport.check()
+                    print("Menu access",report.title,"Finder",report.finderMenu,"Fan",report.fan)
+                    fflush(stdout)
+                }
+            }
             fflush(stdout)
             DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
                 guard let self, let button = self.status?.button else { return }
@@ -549,6 +556,26 @@ private final class Host: NSObject, NSApplicationDelegate {
         if meters.showRPM { meters.refreshFansIfNeeded() }
     }
 
+    @objc private func checkMenuAccess() {
+        closeShelf()
+        Task {
+            let report = await MenuAccessReport.check()
+            let alert = NSAlert()
+            alert.messageText = report.title
+            alert.informativeText = report.details + "\n\nRunning copy\n" + Bundle.main.bundlePath
+            alert.addButton(withTitle:"Done")
+            alert.addButton(withTitle:"Check again")
+            if !report.trusted { alert.addButton(withTitle:"Open Accessibility") }
+            NSApp.activate(ignoringOtherApps:true)
+            switch alert.runModal() {
+            case .alertSecondButtonReturn: checkMenuAccess()
+            case .alertThirdButtonReturn:
+                NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+            default: break
+            }
+        }
+    }
+
     @objc private func enableMenus() {
         closeShelf()
         let alert = NSAlert()
@@ -865,6 +892,7 @@ private final class Host: NSObject, NSApplicationDelegate {
             action(library.tower.showInHandle ? "Hide T3 beside glasses" : "Show T3 beside glasses",#selector(toggleTowerReading))
         }
         if !AXIsProcessTrusted() { action("Enable app menus…",#selector(enableMenus)) }
+        action("Check Menu Access…",#selector(checkMenuAccess))
         action("Reset running app order",#selector(resetOrder))
         if !native { action("Center sunglasses",#selector(centerHandle)) }
         action(native ? "Use floating sunglasses" : "Use menu bar icon instead",#selector(switchControl))

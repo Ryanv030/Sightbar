@@ -11,18 +11,30 @@ struct StudioView:View {
     private var design:Recipe { model.design }
     private var pinned:Bool { model.editing.map { library.pinned.contains(.custom($0)) } ?? false }
 
+    private var heading:String {
+        if model.awaitingReply { return "Paste widget code" }
+        if model.template != nil { return model.editing == nil ? "Set up widget" : "Widget settings" }
+        return model.designing ? "Customize widget" : "Build a custom widget"
+    }
+
     var body:some View {
         VStack(spacing:13) {
             HStack(spacing:12) {
-                Image(systemName:model.awaitingReply ? "doc.on.clipboard" : "sparkles")
+                Image(systemName:model.awaitingReply ? "doc.on.clipboard" : model.template?.icon ?? "sparkles")
                     .foregroundStyle(Color.lime).font(.system(size:19,weight:.bold))
-                Text(model.awaitingReply ? "Paste widget code" : model.designing ? "Customize widget" : "Build a custom widget")
+                Text(heading)
                     .font(.system(size:18,weight:.bold,design:.rounded)).foregroundStyle(Color.cream)
                 Spacer()
                 if model.awaitingReply {
                     Button { model.copyForAgent(); enteringReply = true } label: {
                         Label("Copy again",systemImage:"doc.on.doc")
                     }.help("Copy the prompt again without changing the text below")
+                } else if model.template != nil {
+                    if model.editing == nil {
+                        Button { model.start() } label: { Label("All templates",systemImage:"chevron.left") }
+                    } else {
+                        Button { model.export(design) } label: { Label("Export",systemImage:"square.and.arrow.up") }.disabled(!design.valid)
+                    }
                 } else {
                     if model.designing { Button("New") { model.start() } }
                     Button { naming = false; model.pasteDesign() } label: {
@@ -160,16 +172,20 @@ struct StudioView:View {
         VStack(spacing:11) {
             HStack(alignment:.top,spacing:16) {
                 VStack(alignment:.leading,spacing:11) {
-                    Text("DESIGN").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
-                    editor
-                    if design.readings.isEmpty || design.title.isEmpty {
-                        Text(design.readings.isEmpty ? "Pick a reading to start your badge." : "Name your widget to save it.")
-                            .font(.caption).foregroundStyle(Color.dim)
+                    if let template = model.template {
+                        templateSettings(template)
+                    } else {
+                        Text("DESIGN").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
+                        editor
+                        if design.readings.isEmpty || design.title.isEmpty {
+                            Text(design.readings.isEmpty ? "Pick a reading to start your badge." : "Name your widget to save it.")
+                                .font(.caption).foregroundStyle(Color.dim)
+                        }
+                        Spacer(minLength:0)
+                        Divider()
+                        copyPrompt
+                        status(defaultText:setupHint).frame(height:42,alignment:.topLeading)
                     }
-                    Spacer(minLength:0)
-                    Divider()
-                    copyPrompt
-                    status(defaultText:setupHint).frame(height:42,alignment:.topLeading)
                 }.frame(width:284,height:306,alignment:.topLeading)
                 preview.frame(width:276)
             }
@@ -203,7 +219,7 @@ struct StudioView:View {
     }
 
     private func save(pin:Bool) {
-        guard let grants = model.review(design,current:model.editing.flatMap(library.record)),
+        guard let grants = model.accessForSave(design,current:model.editing.flatMap(library.record)),
               let item = library.install(design,id:model.editing,pin:pin,grants:grants) else { return }
         model.start()
         open(item)
@@ -215,28 +231,103 @@ struct StudioView:View {
         return choice.pairedRates ? "Download + upload" : metric.label
     }
 
+    @ViewBuilder private var appearanceIcon:some View {
+        if !design.pairedLoad && !design.pairedRates {
+            Menu {
+                Button("Automatic") { model.design.symbol = nil }
+                Divider()
+                ForEach(Recipe.symbols,id:\.self) { icon in
+                    Button { model.design.symbol = icon } label: {
+                        Label(icon.split(separator:".").first.map { $0.capitalized } ?? icon,systemImage:icon)
+                    }
+                }
+            } label: { Image(systemName:design.icon).foregroundStyle(design.tint.color) }
+                .panelMenu().menuStyle(.borderlessButton).frame(width:37)
+                .accessibilityLabel("Badge icon").help("Choose a badge icon")
+        }
+    }
+
+    private var nameField:some View {
+        TextField("Widget name",text:Binding(get:{ design.title },set:{ model.design.title = String($0.prefix(32)) })).panelField($naming).textFieldStyle(.plain).padding(.horizontal,8).frame(height:27)
+            .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:7))
+    }
+
+    private var tintButtons:some View {
+        ForEach(Recipe.Tint.allCases,id:\.self) { tint in
+            Button { model.design.tint = tint } label: {
+                Circle().fill(tint.color).frame(width:17,height:17)
+                    .overlay { if tint == design.tint { Image(systemName:"checkmark").font(.system(size:10,weight:.black)).foregroundStyle(Color.ink) } }
+            }.help(tint.rawValue).accessibilityLabel(tint.rawValue)
+        }
+    }
+
+    private func summary(_ template:Recipe) -> String {
+        if template.pairedLoad { return "See both processors in the bar and the last 30 samples in the panel. GPU readings depend on your Mac." }
+        if template.pairedRates { return "Watch download and upload speeds in the bar. Open the panel for daily and session totals." }
+        if template == .wifi { return "See signal strength in the bar. Open the panel for noise levels and link speed to your router." }
+        if template == .bluetooth {
+            return library.bluetooth.gate.enabled ? "See how many devices are connected and manage paired devices." : "Enable Bluetooth in Integrations to see your devices."
+        }
+        if template == .dateAndTime { return "See the time in the bar and open the panel for the date." }
+        if template.usesNetwork { return "Track how much data your Mac transfers today and since your last reset." }
+        if template.readings.first == .volume { return "Check the output level, adjust volume or mute supported devices." }
+        return "See available disk space and how long your Mac has been running."
+    }
+
+    @ViewBuilder private func templateSettings(_ template:Recipe) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(template.title).font(.system(size:17,weight:.bold,design:.rounded))
+            Text(summary(template)).font(.system(size:12)).foregroundStyle(Color.dim)
+                .lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+        }
+        Divider()
+        VStack(alignment:.leading,spacing:6) {
+            Text("Widget name").fontWeight(.semibold)
+            HStack(spacing:8) { appearanceIcon; nameField }
+        }
+        HStack(spacing:9) {
+            if design.pairedLoad || design.pairedRates {
+                Text("Colors").fontWeight(.semibold)
+                Spacer()
+                ForEach(Recipe.Tint.allCases,id:\.self) { tint in
+                    let pair = design.colors(for:tint)
+                    Button { model.design.tint = tint } label: {
+                        HStack(spacing:-3) {
+                            Circle().fill(pair.first).frame(width:12,height:12)
+                            Circle().fill(pair.second).frame(width:12,height:12)
+                        }.padding(5).overlay(Capsule().stroke(design.tint == tint ? Color.cream : .clear,lineWidth:1.5))
+                    }.help(pair.label).accessibilityLabel(pair.label)
+                        .accessibilityAddTraits(design.tint == tint ? .isSelected : [])
+                }
+            } else {
+                Text("Accent color").fontWeight(.semibold)
+                Spacer()
+                tintButtons
+            }
+        }.frame(height:28)
+        if !design.valid {
+            Text("Enter a widget name to save.").foregroundStyle(Color.orange)
+        } else if let message = model.message {
+            Text(message).font(.caption).foregroundStyle(Color.dim).lineLimit(2)
+        }
+        Spacer(minLength:0)
+        Button { naming = false; model.showEditor() } label: {
+            HStack(spacing:9) {
+                Image(systemName:"slider.horizontal.3")
+                Text("Customize readings & buttons").fontWeight(.semibold)
+                Spacer()
+                Image(systemName:"chevron.right").font(.caption.bold())
+            }.foregroundStyle(Color.violet).padding(.horizontal,12).frame(height:38)
+                .background(Color.violet.opacity(0.10),in:RoundedRectangle(cornerRadius:11)).contentShape(Rectangle())
+        }.help("Open the full editor with your current changes")
+    }
+
     private var editor:some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
-                Menu {
-                    Button("Automatic") { model.design.symbol = nil }
-                    Divider()
-                    ForEach(Recipe.symbols,id:\.self) { icon in
-                        Button { model.design.symbol = icon } label: {
-                            Label(icon.split(separator:".").first.map { $0.capitalized } ?? icon,systemImage:icon)
-                        }
-                    }
-                } label: { Image(systemName:design.icon).foregroundStyle(design.tint.color) }
-                    .panelMenu().menuStyle(.borderlessButton).frame(width:37)
-                    .accessibilityLabel("Badge icon").help("Choose a badge icon")
-                TextField("Widget name",text:Binding(get:{ design.title },set:{ model.design.title = String($0.prefix(32)) })).panelField($naming).textFieldStyle(.plain).padding(.horizontal,8).frame(height:27)
-                    .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:7))
-                ForEach(Recipe.Tint.allCases,id:\.self) { tint in
-                    Button { model.design.tint = tint } label: {
-                        Circle().fill(tint.color).frame(width:17,height:17)
-                            .overlay { if tint == design.tint { Image(systemName:"checkmark").font(.system(size:10,weight:.black)).foregroundStyle(Color.ink) } }
-                    }.help(tint.rawValue).accessibilityLabel(tint.rawValue)
-                }
+                appearanceIcon
+                nameField
+                tintButtons
             }
             HStack {
                 Menu {

@@ -61,6 +61,8 @@ The script builds Sightbar Dev with separate preferences and a separate bundle i
 | [Network](Examples/Network.json) | See upload and download speeds, track data usage while monitoring, and reset the session counter. |
 | Token Meter | Inspect today’s usage, seven-day totals and available plan limits from the local cache. |
 
+Click **ⓘ** beside a reading to [see what the number means](Docs/Guide.md#explain-a-reading). You can also Tab to the icon and press Return.
+
 ## Build a custom widget
 
 Choose **Sliders → Create custom widget**. Try making [Desk check](Examples/DeskCheck.json). Show free space in the bar, then open the panel for today’s data usage, download speed, the time and two buttons for Focus and volume. You can change every part of it.

@@ -99,6 +99,59 @@ import Carbon.HIToolbox
         print("Passed panel navigation, disabled controls, keyboard activation and slider adjustments.")
     }
 
+    @MainActor static func checkReadingHelp() {
+        for metric in Recipe.macTemplates.flatMap(\.readings) {
+            precondition(metric.explanation(value:metric.sample.text)?.isEmpty == false)
+        }
+        precondition(Recipe.Reading.wifiSNR.explanation(value:"37 dB")?.contains("37 dB") == true)
+        precondition(Recipe.Reading.wifiNoise.explanation(value:"—")?.contains("hasn’t reported") == true)
+        precondition(Recipe.Reading.wifiSignal.explanation(value:"Off")?.contains("off") == true)
+        precondition(Recipe.Reading.wifiSignal.explanation(value:"No link")?.contains("Join") == true)
+        precondition(Recipe.Reading.whisper.explanation(value:"private") == nil)
+        var selection:Recipe.Reading?
+        var closed = false
+        let binding = Binding<Recipe.Reading?>(get:{ selection },set:{ selection = $0 })
+        let panel = VStack {
+            ForEach(Recipe.wifi.readings,id:\.self) { metric in
+                ReadingInfoButton(metric:metric,selection:binding,text:metric.explanation(value:metric.sample.text)!)
+            }
+        }.widgetCard(dismissInfo:{
+            guard selection != nil else { return false }
+            selection = nil
+            return true
+        })
+        let window = LauncherWindow(contentRect:NSRect(x:0,y:0,width:354,height:180),styleMask:.borderless,backing:.buffered,defer:false)
+        window.key = { event in
+            guard event.keyCode == kVK_Escape else { return false }
+            closed = true
+            return true
+        }
+        let host = NSHostingView(rootView:panel)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func press(_ code:Int,_ flags:NSEvent.ModifierFlags = []) {
+            window.sendEvent(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,
+                windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",
+                isARepeat:false,keyCode:UInt16(code))!)
+        }
+        for metric in Recipe.wifi.readings {
+            press(kVK_Tab)
+            press(kVK_Return)
+            precondition(selection == metric)
+        }
+        press(kVK_Tab,.shift)
+        press(kVK_Space)
+        precondition(selection == .wifiSNR)
+        press(kVK_Space)
+        precondition(selection == nil)
+        press(kVK_Return)
+        press(kVK_Escape)
+        precondition(selection == nil && !closed)
+        press(kVK_Escape)
+        precondition(closed)
+        print("Passed reading explanations, Wi-Fi states, keyboard navigation and dismissal.")
+    }
+
     @MainActor static func checkWidgetAccess() throws {
         let suite = "WidgetReview-" + UUID().uuidString
         let defaults = UserDefaults(suiteName:suite)!
@@ -235,6 +288,7 @@ import Carbon.HIToolbox
         try checkWidgetAccess()
         try checkReleases()
         checkPanelKeys()
+        checkReadingHelp()
         checkWidgets()
         try! checkTower()
         try! checkRoster()

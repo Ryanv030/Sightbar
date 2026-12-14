@@ -339,8 +339,8 @@ struct WidgetTitle: View {
 }
 
 extension View {
-    func widgetCard(vertical:Bool = false) -> some View {
-        self.panelNavigation(vertical:vertical).font(.system(size:12,weight:.medium))
+    func widgetCard(vertical:Bool = false,dismissInfo:(() -> Bool)? = nil) -> some View {
+        self.panelNavigation(vertical:vertical,dismissInfo:dismissInfo).font(.system(size:12,weight:.medium))
             .foregroundStyle(Color.cream).padding(17).frame(width:354)
             .modifier(Rail()).preferredColorScheme(.dark)
     }

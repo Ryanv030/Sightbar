@@ -391,9 +391,10 @@ struct RecipeContent: View {
     @ObservedObject private var network:NetworkMeter
     @ObservedObject private var metrics:MacMetrics
     let preview:Bool
+    let explanation:Binding<Recipe.Reading?>?
     let open: ((Widget) -> Void)?
     let close: () -> Void
-    init(_ design:Recipe,id:UUID? = nil,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
+    init(_ design:Recipe,id:UUID? = nil,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,explanation:Binding<Recipe.Reading?>? = nil,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
         self.id = id
         self.design = design
         self.badge = badge
@@ -407,6 +408,7 @@ struct RecipeContent: View {
         network = library.network
         metrics = library.metrics
         self.preview = preview
+        self.explanation = explanation
         self.open = open
         self.close = close
     }
@@ -438,7 +440,7 @@ struct RecipeContent: View {
                         if design.pairedLoad {
                             LoadHistory(metric:metric,text:reader.value(metric,now:context.date,preview:preview).text,
                                         values:preview ? metric.sampleHistory : metrics.history.map { metric == .cpu ? $0.cpu : $0.gpu },
-                                        tint:metric == .cpu ? design.firstTint : design.secondTint)
+                                        tint:metric == .cpu ? design.firstTint : design.secondTint,explanation:explanation)
                         } else if metric == .whisper {
                             WhisperPreview(notes:notes,lines:open == nil ? (design.readings.count == 4 ? 1 : 2) : 5,tint:design.tint.color,
                                            preview:open == nil,settings:{ open?(.integrations) })
@@ -448,8 +450,17 @@ struct RecipeContent: View {
                                 Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
                                 Spacer()
                                 Text(verbatim:value.detailText).lineLimit(1).minimumScaleFactor(0.82).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
+                                if let explanation,let text = metric.explanation(value:value.text) {
+                                    ReadingInfoButton(metric:metric,selection:explanation,text:text)
+                                }
                             }.padding(.horizontal,10).frame(height:open == nil && design.readings.count == 4 ? 25 : 31)
                              .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
+                        }
+                    }
+                    if let metric = explanation?.wrappedValue,design.readings.contains(metric) {
+                        let value = reader.value(metric,now:context.date,id:id,preview:preview)
+                        if let text = metric.explanation(value:value.text) {
+                            ReadingExplanation(metric:metric,value:value.detailText,text:text)
                         }
                     }
                     if !design.actions.isEmpty {

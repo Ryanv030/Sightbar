@@ -173,6 +173,7 @@ private struct PanelButtonStyle:PrimitiveButtonStyle {
 
 private struct PanelNavigation:ViewModifier {
     let vertical:Bool
+    let dismissInfo:(() -> Bool)?
     @State private var selected:UUID?
 
     func body(content:Content) -> some View {
@@ -200,6 +201,7 @@ private struct PanelNavigation:ViewModifier {
 
     private func handle(_ event:NSEvent,stops:[PanelStop]) -> Bool {
         let flags = event.modifierFlags.intersection([.command,.option,.control,.shift])
+        if flags.isEmpty, event.keyCode == kVK_Escape, dismissInfo?() == true { return true }
         // The first editor gets initial focus in Grok, Studio and T3. On
         // a cold open AppKit can deliver Tab before FocusState catches up.
         let editorPending = event.window?.firstResponder is NSTextView
@@ -235,7 +237,9 @@ private struct PanelNavigation:ViewModifier {
 }
 
 extension View {
-    func panelNavigation(vertical:Bool = false) -> some View { modifier(PanelNavigation(vertical:vertical)) }
+    func panelNavigation(vertical:Bool = false,dismissInfo:(() -> Bool)? = nil) -> some View {
+        modifier(PanelNavigation(vertical:vertical,dismissInfo:dismissInfo))
+    }
     func panelField(_ focus:FocusState<Bool>.Binding,browse:((BrowseKey,Bool) -> Bool)? = nil) -> some View {
         focused(focus).modifier(ControlStop(kind:.field(focus,browse)))
     }

@@ -203,12 +203,16 @@ struct LoadHistory:View {
     let text:String
     let values:[Int?]
     let tint:Color
+    let explanation:Binding<Recipe.Reading?>?
     var body:some View {
         VStack(spacing:6) {
             HStack {
                 Label(metric.label,systemImage:metric.symbol).foregroundStyle(tint)
                 Spacer()
                 Text(text).monospacedDigit().fontWeight(.bold)
+                if let explanation,let description = metric.explanation(value:text) {
+                    ReadingInfoButton(metric:metric,selection:explanation,text:description)
+                }
             }
             Canvas { context,size in
                 let step = size.width / 30

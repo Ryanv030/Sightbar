@@ -40,6 +40,14 @@ Open the sliders or right-click the glasses and choose **Customize Sightbar**. C
 - For a floating launcher, open the sliders and turn off **Use menu bar** in Persistent. Drag the floating sunglasses along the top edge. This mode has separate RPM and T3 toggles in the right-click menu. The native pins return when you switch back. If macOS hides the icon, press Control–Option–B to reach the sliders.
 - Highlight **Bluetooth** and press **Return** or **↓** to open the device list. The badge shows the number of connected devices when Bluetooth is on.
 
+## Explain a reading
+
+Open a saved widget and click **ⓘ** next to a reading, or reach it with **Tab** or **Shift–Tab** and press **Return** or **Space**. The explanation opens below the readings and follows the current value. Choose another icon to switch explanations. Use the same icon again or press **Escape** to dismiss help. A second **Escape** closes the panel.
+
+For example, **Background noise** measures radio energy on the Wi-Fi channel. A more negative value is quieter. **Signal above noise** tells you how much the signal stands out from that background. A bigger gap is better.
+
+The readings from **Wi-Fi**, **Network**, **Bluetooth** and **CPU & GPU** keep their explanations when you combine them in a custom design. The icons appear in the saved panel. The bar and Studio previews stay compact.
+
 ## Network
 
 Choose **Sliders → Create custom widget → Network → Add to bar** to install the Network starter. The active bar shows **↓ download** above **↑ upload** in Mbps, switching to Kbps below 1 Mbps. Usage totals are in decimal GB. Open Network for today’s total, separate download and upload totals, and a resettable session counter.

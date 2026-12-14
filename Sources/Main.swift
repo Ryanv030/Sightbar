@@ -680,7 +680,16 @@ private final class Host: NSObject, NSApplicationDelegate {
                 open:{ [weak self] item in
                     if item == self?.showing { self?.closeWidget() }
                     self?.showWidget(item)
-                },close:close))
+                },close:close,heightChanged:{ [weak self] height in
+                    // Expand down from the shelf so existing controls stay in place.
+                    guard let self, self.showing == kind, let window = self.detail else { return }
+                    var frame = window.frame
+                    let next = ceil(height)
+                    guard next > 0, abs(frame.height - next) >= 1 else { return }
+                    frame.origin.y = frame.maxY - next
+                    frame.size.height = next
+                    window.setFrame(frame,display:true)
+                }))
         } else if kind == .organize {
             root = AnyView(WidgetOrganizer(library:library,keys:keys,
                 open:{ [weak self] item in self?.showWidget(item) },

@@ -65,9 +65,13 @@ Write a regular UTF-8 JSON file of at most 1,024 bytes, with just one string nam
 
 Sightbar reads on opening and about every 15 seconds while visible. Put `feed` first to show the value on the bar. Disabling this reading or removing the widget stops its reads. Stop your producer separately and remove its file when you no longer want it. No source, app choice or path travels with the JSON.
 
+## Reading explanations
+
+The Mac templates get their **ⓘ** buttons from [ReadingHelp.swift](Sources/ReadingHelp.swift). The explanation belongs to the reading, so it also works in a custom combination. To add help for a new reading, implement its case in `Recipe.Reading.explanation(value:)`. Explain the unit, how to interpret a change and any unavailable state. Use only the displayed value so the explanation needs no new permissions. Return `nil` for a row without help.
+
 ## Native extensions
 
-A widget has a small badge and a panel. These are native SwiftUI components compiled into the app. Only build code you trust. There is no downloaded plugin loader or sandbox for third-party code.
+A widget has a small badge and a panel. These are native SwiftUI components compiled into the app. Portable JSON selects the supported components and their settings. Sightbar does not render web pages or run HTML, CSS or JavaScript from an imported design. To add a new layout or interactive control, implement it in SwiftUI and rebuild Sightbar. Only build code you trust. There is no downloaded plugin loader or sandbox for third-party code.
 
 1. Create a Swift file in Sources. This example gives Finder a shortcut to Downloads.
 

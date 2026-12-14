@@ -431,6 +431,8 @@ struct CustomPanel:View {
     @ObservedObject var studio:StudioModel
     let open:(Widget)->Void
     let close:()->Void
+    var heightChanged:(CGFloat) -> Void = { _ in }
+    @State private var explained:Recipe.Reading?
     @State private var confirming = false
     @State private var feedMessage:String?
     private func copyPath() {
@@ -451,7 +453,13 @@ struct CustomPanel:View {
             }
             Divider()
             footer
-        }.widgetCard()
+        }.widgetCard(dismissInfo:{
+            guard explained != nil else { return false }
+            explained = nil
+            return true
+        })
+            .fixedSize(horizontal:false,vertical:true)
+            .onGeometryChange(for:CGFloat.self,of:{ $0.size.height },action:heightChanged)
             .task(id:feedMessage) {
                 guard feedMessage != nil else { return }
                 do { try await Task.sleep(for:.seconds(3)); feedMessage = nil } catch {}
@@ -465,14 +473,10 @@ struct CustomPanel:View {
                 library.notes.chooseFolder()
             })
         } else {
-            RecipeContent(design,id:id,meters:meters,library:library,open:open,close:close)
+            RecipeContent(design,id:id,meters:meters,library:library,explanation:$explained,open:open,close:close)
         }
         if design.pairedLoad {
             Text("Recent usage · The latest sample is on the right. A dash means the reading is unavailable.")
-                .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
-        }
-        if design.readings.contains(where:\.isWiFi) {
-            Text("dBm measures signal power. −50 is stronger than −70. More separation from noise is better. See Network for actual download and upload speeds.")
                 .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
         }
         if design.usesBluetooth && !library.bluetooth.gate.enabled {

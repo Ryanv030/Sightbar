@@ -1,8 +1,51 @@
 import SwiftUI
 
+struct WiFiGuideRow {
+    let label:String
+    let range:ClosedRange<Int>
+    let unit:String
+
+    var bounds:String {
+        func number(_ n:Int) -> String { String(n).replacingOccurrences(of:"-",with:"−") }
+        let lo = range.lowerBound, hi = range.upperBound
+        if lo == Int.min { return "\(number(hi)) \(unit) or lower" }
+        if hi == Int.max { return "\(number(lo)) \(unit) or higher" }
+        return "\(number(lo)) to \(number(hi)) \(unit)"
+    }
+}
+
 // A reading owns its explanation even when mixed into a custom design.
 // Use only the value approved for this row. No additional samples or requests.
 extension Recipe.Reading {
+    var wifiGuide:[WiFiGuideRow] {
+        switch self {
+        case .wifiSignal:
+            return WiFiStrength.allCases.map { WiFiGuideRow(label:$0.rawValue,range:$0.range,unit:"dBm") }
+        case .wifiNoise:
+            return [
+                .init(label:"Quiet",range:Int.min ... -90,unit:"dBm"),
+                .init(label:"Moderate",range:-89 ... -81,unit:"dBm"),
+                .init(label:"Noisy",range:-80 ... Int.max,unit:"dBm")
+            ]
+        case .wifiSNR:
+            return [
+                .init(label:"Good for calls",range:25 ... Int.max,unit:"dB"),
+                .init(label:"OK for browsing",range:20 ... 24,unit:"dB"),
+                .init(label:"May cut out",range:Int.min ... 19,unit:"dB")
+            ]
+        default: return []
+        }
+    }
+
+    func tooltip(for value:ReadingValue) -> String? {
+        guard let text = explanation(value:value.text) else { return nil }
+        guard let number = value.wifiNumber else { return text }
+        let lines = wifiGuide.map { row in
+            (row.range.contains(number) ? "✓ " : "") + row.label + " · " + row.bounds
+        }
+        return ([text] + lines).joined(separator:"\n")
+    }
+
     func explanation(value:String) -> String? {
         if isWiFi {
             switch value {
@@ -14,13 +57,13 @@ extension Recipe.Reading {
         }
         switch self {
         case .wifiSignal:
-            return "This is how strongly your Mac hears the router. dBm measures radio power. Closer to zero is stronger, so −50 dBm is stronger than −70 dBm."
+            return "How strongly your Mac hears the router. dBm measures radio power. Closer to zero is stronger."
         case .wifiNoise:
-            return "Noise is stray radio energy on your Wi-Fi channel. A more negative number means less noise. For example, −95 dBm is quieter than −75 dBm."
+            return "Other radio signals can drown out your router. More negative is quieter. Check the gap above the noise to see how well your signal stands out."
         case .wifiSNR:
-            return "Your Wi-Fi signal is " + value + " above the background noise. A larger gap makes it easier for your Mac to pick out the signal."
+            return "Your signal is " + value + " above the background noise. A bigger gap makes it easier for your Mac to hear the router."
         case .wifiRate:
-            return "This is the link speed from your Mac to your router. Mbps means megabits per second. The Network widget shows actual traffic."
+            return "Speed from your Mac to the router in megabits per second. Older links can top out at 144 Mbps. Faster ones can reach 866–1,200 Mbps or more. Compare with your usual rate near the router. Network shows actual traffic."
         case .cpu:
             return "The share of time your Mac’s processor cores spent working between samples. Higher values mean the cores were busier."
         case .gpu:
@@ -63,7 +106,7 @@ struct ReadingInfoButton:View {
 
 struct ReadingExplanation:View {
     let metric:Recipe.Reading
-    let value:String
+    let value:ReadingValue
     let text:String
 
     var body:some View {
@@ -71,9 +114,25 @@ struct ReadingExplanation:View {
             HStack {
                 Text(metric.label).fontWeight(.bold)
                 Spacer()
-                Text(value).monospacedDigit().fontWeight(.semibold)
-            }.foregroundStyle(Color.lime)
+                Text(value.detailText).monospacedDigit().fontWeight(.semibold)
+            }.foregroundStyle(value.strength?.color ?? Color.lime)
             Text(text).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+            if let number = value.wifiNumber {
+                ForEach(metric.wifiGuide,id:\.label) { row in
+                    let current = row.range.contains(number)
+                    HStack(spacing:5) {
+                        Image(systemName:"checkmark").opacity(current ? 1 : 0)
+                            .accessibilityHidden(true)
+                        Text(row.label)
+                        Spacer()
+                        Text(row.bounds).monospacedDigit()
+                    }
+                    .foregroundStyle(current ? (value.strength?.color ?? Color.cream) : Color.dim)
+                    .fontWeight(current ? .bold : .medium)
+                    .accessibilityElement(children:.ignore)
+                    .accessibilityLabel((current ? "Current range, " : "") + row.label + ", " + row.bounds)
+                }
+            }
         }
         .padding(11).frame(maxWidth:.infinity,alignment:.leading)
         .background(Color.lime.opacity(0.07),in:RoundedRectangle(cornerRadius:11))

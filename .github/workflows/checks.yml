@@ -20,12 +20,18 @@ jobs:
       - name: Check project files
         run: |
           bash -n build.sh
+          for script in Runtime/*.sh; do bash -n "$script"; done
           bash -n release.sh
-          plutil -lint Info.plist
+          plutil -lint Info.plist Runtime/Info.plist Runtime/Drawing.entitlements
+          bash Runtime/version.sh
           git diff --check "$(git hash-object -t tree /dev/null)" HEAD
       - name: Run fixture tests
         run: ./build.sh test
       - name: Check the offline widget handoff
         run: ./build.sh smoke
+      - name: Check isolated drawing and interaction
+        run: ./build.sh runtime-test
       - name: Build the app from source
         run: ./build.sh
+      - name: Render every bundled example
+        run: bash Runtime/smoke.sh "Sightbar Dev.app"

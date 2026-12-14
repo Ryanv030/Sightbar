@@ -60,6 +60,21 @@ struct ShelfStop:Equatable {
             return Integration(rawValue:widget.id)
         })
     }
+    @Published var barVisible = false
+    private var canvasSessions:[UUID:CanvasSession] = [:]
+    func canvasSession(_ id:UUID) -> CanvasSession {
+        if let existing = canvasSessions[id] { return existing }
+        let session = CanvasSession()
+        if let record = record(id),record.allowed.contains(Recipe.storeScript),record.active != nil {
+            session.player.connectStorage(defaults,id:id)
+        }
+        canvasSessions[id] = session
+        return session
+    }
+    private func clearSession(_ id:UUID) {
+        canvasSessions.removeValue(forKey:id)?.player.reset(retire:true)
+        defaults.removeObject(forKey:ScriptPlayer.key(id))
+    }
     @Published var showing: Widget? {
         didSet { if showing != oldValue { notes.clear(); syncMeters() } }
     }
@@ -73,6 +88,38 @@ struct ShelfStop:Equatable {
             let main = ShelfStop(widget:item)
             return hasMenu(item) ? [main,ShelfStop(widget:item,menu:true)] : [main]
         }
+    }
+
+    // 0.13 rewrites its "designs" array without canvas data. Keep the new
+    // designs separately so opening an older app cannot flatten a mini app.
+    private struct StoredCanvas:Codable {
+        let index:Int
+        let widget:SavedWidget
+    }
+
+    private func saveDesigns() {
+        let canvases = saved.enumerated().compactMap { index,widget in
+            widget.design.canvas == nil ? nil : StoredCanvas(index:index,widget:widget)
+        }
+        let encoder = JSONEncoder()
+        guard let legacy = try? encoder.encode(saved.filter { $0.design.canvas == nil }),
+              let current = try? encoder.encode(canvases) else { return }
+        defaults.set(current,forKey:"canvasDesigns")
+        defaults.set(legacy,forKey:"designs")
+    }
+
+    private static func loadDesigns(_ defaults:UserDefaults) -> [SavedWidget] {
+        let decoder = JSONDecoder()
+        let legacy = (try? decoder.decode([SavedWidget].self,from:defaults.data(forKey:"designs") ?? Data())) ?? []
+        let canvases = (try? decoder.decode([StoredCanvas].self,from:defaults.data(forKey:"canvasDesigns") ?? Data())) ?? []
+        // Early development builds also saved canvas widgets in the legacy array.
+        let canvasIDs = Set(canvases.map { $0.widget.id })
+        var seen = Set<UUID>()
+        var designs = legacy.filter { !canvasIDs.contains($0.id) && $0.design.valid && seen.insert($0.id).inserted }
+        for entry in canvases where entry.widget.design.valid && seen.insert(entry.widget.id).inserted {
+            designs.insert(entry.widget,at:min(max(0,entry.index),designs.count))
+        }
+        return designs
     }
 
     init(defaults: UserDefaults = .standard, entries: [any AppWidget]? = nil) {
@@ -98,8 +145,7 @@ struct ShelfStop:Equatable {
         let original:[Widget] = [.fans,.sound]
         let builtins = original + entries.map { Widget.app($0.id) }
         self.builtins = builtins
-        let stored = (try? JSONDecoder().decode([SavedWidget].self,from:defaults.data(forKey:"designs") ?? Data())) ?? []
-        let designs = stored.filter { $0.design.valid }
+        let designs = Self.loadDesigns(defaults)
         saved = designs
         let catalog = builtins + designs.map { Widget.custom($0.id) }
         let hidden = Set(defaults.stringArray(forKey:"hiddenWidgets") ?? [])
@@ -139,6 +185,16 @@ struct ShelfStop:Equatable {
     func setIntegrations(_ requested:Set<Integration>) {
         let allowed = requested.union(lockedIntegrations)
         defaults.set(allowed.map(\.rawValue).sorted(),forKey:"integrations")
+        let changed = allowed.symmetricDifference(enabled)
+        for item in saved where !changed.isEmpty {
+            let affected = item.active?.readings.contains { reading in
+                if reading.isBluetooth { return changed.contains(.bluetooth) }
+                if reading.isTower { return changed.contains(.tower) }
+                if [.tokens,.week,.codex,.reset].contains(reading) { return changed.contains(.tokens) }
+                return reading == .whisper && changed.contains(.whisper)
+            }
+            if affected == true { clearSession(item.id) }
+        }
         enabled = allowed
         notes.setAccess(allowed.contains(.whisper))
         for case let widget as any IntegratedWidget in entries {
@@ -176,7 +232,7 @@ struct ShelfStop:Equatable {
     func bind(_ app:String,to id:UUID) {
         guard design(id)?.actions.contains(.openApp) == true, let index = saved.firstIndex(where:{ $0.id == id }) else { return }
         saved[index].appID = app
-        defaults.set(try? JSONEncoder().encode(saved),forKey:"designs")
+        saveDesigns()
     }
     func icon(_ item:Widget) -> String {
         if case .custom(let id) = item { return design(id)?.icon ?? "lock.fill" }
@@ -188,14 +244,19 @@ struct ShelfStop:Equatable {
     @discardableResult func install(_ design:Recipe,id:UUID?,pin:Bool,grants:Set<String>) -> Widget? {
         guard design.valid else { return nil }
         let uuid = id ?? UUID()
+        let before = record(uuid)
         let item = Widget.custom(uuid)
-        var widget = SavedWidget(id:uuid,design:design,grants:grants.intersection(design.permissions))
+        let approved = Recipe.effectiveGrants(grants.intersection(design.permissions))
+        var widget = SavedWidget(id:uuid,design:design,grants:approved)
+        if before?.design.canvas?.programIdentity != design.canvas?.programIdentity || before?.allowed != approved {
+            clearSession(uuid)
+        }
         if let index = saved.firstIndex(where:{ $0.id == uuid }) {
             if widget.active?.actions.contains(.openApp) == true { widget.appID = saved[index].appID }
             if showing == item { notes.clear() }
             saved[index] = widget
         } else { saved.insert(widget,at:0) }
-        defaults.set(try? JSONEncoder().encode(saved),forKey:"designs")
+        saveDesigns()
         if pin && !pinned.contains(item) {
             pinned.append(item)
             defaults.set(pinned.map(\.id),forKey:"widgetPins")
@@ -203,11 +264,12 @@ struct ShelfStop:Equatable {
         return item
     }
     func remove(_ id:UUID) {
+        clearSession(id)
         let item = Widget.custom(id)
         if pinned.contains(item) { toggle(item) }
         persistent.removeAll { $0 == item }
         saved.removeAll { $0.id == id }
-        defaults.set(try? JSONEncoder().encode(saved),forKey:"designs")
+        saveDesigns()
     }
     func toggle(_ item:Widget,inMenu:Bool = false) {
         guard all.contains(item), requiresAccess(item) == nil else { return }

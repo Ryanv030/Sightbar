@@ -56,16 +56,21 @@ enum GPUUsage {
 }
 
 // A guide to received signal strength, independent of internet throughput.
-enum WiFiStrength:String,Sendable {
+enum WiFiStrength:String,Sendable,CaseIterable {
     case excellent = "Excellent", good = "Good", fair = "Fair", weak = "Weak"
 
-    init(dBm:Int) {
-        switch dBm {
-        case (-55)...: self = .excellent
-        case (-67)...: self = .good
-        case (-74)...: self = .fair
-        default: self = .weak
+    // Both the badge and the guide use these inclusive limits.
+    var range:ClosedRange<Int> {
+        switch self {
+        case .excellent: return -55 ... Int.max
+        case .good: return -67 ... -56
+        case .fair: return -74 ... -68
+        case .weak: return Int.min ... -75
         }
+    }
+
+    init(dBm:Int) {
+        self = Self.allCases.first { $0.range.contains(dBm) } ?? .weak
     }
 
     var color:Color {
@@ -99,14 +104,24 @@ struct WiFiLink:Equatable,Sendable {
         return Self(powered:true,rssi:radio.rssiValue(),noise:radio.noiseMeasurement(),rate:radio.transmitRate())
     }
 
-    func text(_ reading:Recipe.Reading) -> String {
+    func number(_ reading:Recipe.Reading) -> Int? {
         switch reading {
-        case .wifiSignal:
-            if !powered { return "Off" }
-            return signal.map { "\($0) dBm" } ?? "No link"
-        case .wifiNoise: return noise.map { "\($0) dBm" } ?? "—"
-        case .wifiSNR: return margin.map { "\($0) dB" } ?? "—"
-        case .wifiRate: return rate.map { "\($0) Mbps" } ?? "—"
+        case .wifiSignal: return signal
+        case .wifiNoise: return noise
+        case .wifiSNR: return margin
+        case .wifiRate: return rate
+        default: return nil
+        }
+    }
+
+    func text(_ reading:Recipe.Reading) -> String {
+        guard let value = number(reading) else {
+            return reading == .wifiSignal ? (powered ? "No link" : "Off") : "—"
+        }
+        switch reading {
+        case .wifiSignal,.wifiNoise: return "\(value) dBm"
+        case .wifiSNR: return "\(value) dB"
+        case .wifiRate: return "\(value) Mbps"
         default: return "—"
         }
     }

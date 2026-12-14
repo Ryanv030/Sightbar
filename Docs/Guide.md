@@ -65,7 +65,11 @@ Sightbar reads the Mac’s Wi-Fi and Ethernet byte counters about once a second 
 | Fair | Amber | −74 to −68 |
 | Weak | Red | −75 or lower |
 
-These ranges are a guide. Even with a strong signal, a busy network can slow things down. Open the widget to see background noise, signal-to-noise ratio and the transmit link rate between your Mac and its access point. For example, a signal of −54 dBm with noise at −94 dBm gives 40 dB of separation. More separation means the signal stands out more clearly. Use **Network** to see how much data is actually moving.
+Click **ⓘ** beside a reading, or Tab to it and press Return. A checkmark shows where your measurement falls. These ranges are rough guides. Even with a strong signal, a busy network can slow things down.
+
+- **Background noise** gets quieter as the number gets more negative. Sightbar labels −90 dBm or lower as quiet, −89 to −81 as moderate, and −80 or higher as noisy. The gap between your signal and the noise matters more than noise alone.
+- **Signal above noise** measures that gap. A signal of −54 dBm with noise at −94 dBm gives 40 dB of separation. Aim for [25 dB or more for calls and 20 dB or more for browsing](https://documentation.meraki.com/Wireless/Design_and_Configure/Architecture_and_Best_Practices/Signal-to-Noise_Ratio_%28SNR%29_and_Wireless_Signal_Strength). Below 20 dB, your connection may cut out.
+- **Link to router** shows the speed your Mac uses to send data to your router. [Maximum speeds vary by hardware and Wi-Fi standard](https://support.apple.com/guide/deployment/dep268652e6c/web). For example, an older link can peak at 144 Mbps, while faster ones can reach 866–1,200 Mbps or more. Compare the reading at your desk with the reading near your router. Use **Network** to see how much data is actually moving.
 
 The widget checks the current connection about every five seconds while displayed. **Off** means the radio is off. **No link** means the Mac has no usable signal reading. A dash marks an unavailable measurement.
 
@@ -118,6 +122,16 @@ Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi
 
 For designs that use specific apps or accessories, choose **Import** and select a [widget design](../WIDGETS.md#shareable-designs).
 
+### Try an interactive mini app
+
+In **Create custom widget → Mini apps**, try **Signal dial** to switch between signal strength and the gap above noise. **Link history** compares the last minute of readings while the widget is visible. **Room check** remembers a reference point as you move. **Session goals** counts completed tasks and can open an app of your choice.
+
+For a [scripted widget](Scripts.md), choose **Koi currents**, **Pocket pixels** or **New script** under JavaScript. Check **Edit script** before running unfamiliar designs. Choose **Run sample** to try the widget with synthetic data. When saving, check **Run JavaScript in the drawing sandbox** or the widget stays paused. Storage and Active bar artwork have separate approval boxes. Use **Access** to change these choices.
+
+Try buttons in the sample preview before granting access. Press Tab and Return or Space, or click a button. Choose **Edit widget code** to edit the [portable design](Canvas.md) or **Copy prompt** to revise it in chat. Preview changes, then save. Pressing an app action in preview is disabled.
+
+Local counters and reference points are temporary. They reset when you save edits, change access or quit. A new layout triggers another review of the readings and actions. A widget with no allowed readings pauses.
+
 ### Adjust a template
 
 Choose **Edit** on a saved template to change its name or colors. **Customize readings & buttons** opens the full editor with those changes intact. Designs with custom combinations open directly in the editor. Appearance changes keep existing access choices. Adding a new reading or button triggers a review before saving. You can always review grants from **Access** on the saved widget.
@@ -135,7 +149,7 @@ Choose **Edit** on a saved template to change its name or colors. **Customize re
 
 **Copy again** copies the prompt without changing the text in the box. **Back** or **Escape** clears the box and returns to your original design. If you already have widget code, choose **Paste widget** at the top of Studio to preview it directly.
 
-For revisions, choose **Edit**. If you see the template settings, choose **Customize readings & buttons**. Choose **Copy prompt** to include the current design. A successful preview updates your draft. **Swap versions** lets you compare it with the previous draft. Choose **New** to start a separate widget. **Import** opens a separate design from a JSON file. **Export** saves a [portable design](../WIDGETS.md).
+For revisions, choose **Edit**. If you see the template settings, choose **Customize readings & buttons**. Choose **Copy prompt to refine** to include the current design. After pasting the prompt into chat, you can use **Copy sample** to send a sample image. Run a scripted sample first if you want its image. A successful preview updates your draft. **Swap versions** lets you compare it with the previous draft. Choose **New** to start a separate widget. **Import** opens a separate design from a JSON file. **Export** saves a [portable design](../WIDGETS.md).
 
 ### Connect local apps and data
 
@@ -170,7 +184,7 @@ The optional floating control can cover a small part of another app’s title ba
 
 ## Updates
 
-Right-click the sunglasses and choose **Updates**. **Check for Updates** checks GitHub once. **Check GitHub daily** enables optional background checks while Sightbar runs. **Include beta releases** expands the channel. A dot on the menu bar glasses indicates a newer release. Open **Updates → View Sightbar…** to read the release notes and follow the installation instructions. The check never replaces your app.
+Right-click the sunglasses and choose **Updates**. **Check for Updates** checks GitHub once. **Check GitHub daily** enables optional background checks while Sightbar runs. **Include beta releases** shows prereleases. It defaults to on when running a beta and respects an explicit choice. A dot on the menu bar glasses indicates a newer release. Open **Updates → View Sightbar…** to read the release notes and follow the installation instructions. The check never replaces your app.
 
 ## App widgets
 

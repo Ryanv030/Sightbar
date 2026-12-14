@@ -19,7 +19,7 @@ Pin as many widgets as you want to the active widget bar. Tab moves across pages
 
 Open [**GitHub Releases**](https://github.com/Ryanv030/Sightbar/releases) and look for a release with a `Sightbar-…-macOS-arm64.zip` asset. Releases with only source archives require the development steps below.
 
-Requires macOS 27 or later. Unzip the download, quit any running copy of Sightbar and drag **Sightbar.app** into **Applications**. Open it there and click the sunglasses in the menu bar.
+The app ZIP requires an Apple silicon Mac running macOS 27 or later. Unzip the download, quit any running copy of Sightbar and drag **Sightbar.app** into **Applications**. Open it there and click the sunglasses in the menu bar.
 
 Official app ZIPs use Developer ID signing and Apple notarization. If you previously built Sightbar yourself, macOS may ask you to grant access again when you switch. For menu clicks and fan controls, check **System Settings → Privacy & Security → Accessibility**. Enable the copy from Applications. Subsequent official updates use the same app identity. Right-click the glasses and choose **Check Menu Access** to see whether Sightbar can reach the menu bar and Macs Fan Control.
 
@@ -65,9 +65,17 @@ Click **ⓘ** beside a reading to [see what the number means](Docs/Guide.md#expl
 
 ## Build a custom widget
 
-Choose **Sliders → Create custom widget**. Try making [Desk check](Examples/DeskCheck.json). Show free space in the bar, then open the panel for today’s data usage, download speed, the time and two buttons for Focus and volume. You can change every part of it.
+**Make a mini app without rebuilding Sightbar.** In a build with Canvas support, open **Sliders → Create custom widget → Mini apps**. Pick **Room check**, try its controls with sample data, then pin it and set a signal reference at your desk. Walk closer to your router and the badge shows the difference. The whole design lives in [one JSON file](Examples/Canvas/RoomCheck.json).
 
-<p align="center"><img src="Docs/studio.png" width="612" alt="Build a custom widget with an assistant, from scratch or by editing Network, Bluetooth, CPU and GPU, or Wi-Fi"></p>
+**For custom interactions**, try [Koi currents](Examples/Canvas/Koi.json) or [Pocket pixels](Examples/Canvas/Pixel.json) in **Mini apps → JavaScript**. Review the code, choose **Run sample**, then use **Add to bar** and explicitly enable **Run JavaScript**. Saving local data and painting behind the bar are optional. See the [script guide](Docs/Scripts.md) for the drawing API and trust model.
+
+Your assistant can draw an original Active bar badge and panel, add local buttons, animate shapes and graph readings. Use **Copy prompt** to remix a design or **Edit widget code** to change it yourself. Developers can [connect their app](Docs/Canvas.md#connect-your-app) to a widget or try [Agent orbit](Examples/AgentOrbit.json) with T3 Code. The persistent menu strip keeps a compact text readout.
+
+<p align="center"><img src="Docs/agent-orbit.png" width="354" alt="Agent orbit sample with three rings for working threads, requests and completed threads"></p>
+
+For a standard widget, try making [Desk check](Examples/DeskCheck.json). Show free space in the bar, then open the panel for today’s data usage, download speed, the time and two buttons for Focus and volume. You can change every part of it.
+
+<p align="center"><img src="Docs/studio.png" width="612" alt="Build a custom widget with an assistant, start from scratch or choose a mini app or Mac widget"></p>
 
 **With an assistant**
 
@@ -83,7 +91,7 @@ Need a reading from your own workflow? Try [Build queue](Examples/LocalValue.jso
 
 ### Updates
 
-Right-click the sunglasses and choose **Updates → Check for Updates**. Automatic checks are off by default. Enable **Check GitHub daily** for a dot on the menu bar glasses when a newer release is available. Choose **Include beta releases** to see previews too. Open the release for notes and installation instructions. This version does not install updates automatically.
+Right-click the sunglasses and choose **Updates → Check for Updates**. Automatic checks are off by default. Enable **Check GitHub daily** for a dot on the menu bar glasses when a newer release is available. Choose **Include beta releases** to see previews too. Beta builds default to including previews unless you’ve chosen otherwise. Open the release for notes and installation instructions. This version does not install updates automatically.
 
 ## For installing agents
 
@@ -149,7 +157,9 @@ Preview it, then choose **Add to bar** for Active or **Save to library** for lat
 
 **If you’re the agent**, run `/Applications/Sightbar.app/Contents/MacOS/Sightbar --widget-guide` to get this build’s supported IDs. Validate the file with `/Applications/Sightbar.app/Contents/MacOS/Sightbar --validate-widget Examples/DeskCheck.json`. Offer the design for review. To open an installed app, use `openApp` and have the user link it locally. To show a count from another tool, first agree on a [local source](WIDGETS.md#connect-a-local-value) and who will keep it updated. Explain any extra permissions and get approval before setting up a producer.
 
-**For a custom layout, app logo or new native action**, adapt the [native Downloads example](WIDGETS.md#native-extensions).
+**For custom graphics or interactions**, check that the installed app’s `--widget-guide` includes canvas version 1. Follow the [Canvas guide](Docs/Canvas.md). Use `--preview-widget design.json sample.png` to inspect the badge and panel offline. Canvas 2 contains JavaScript. Ask before running an imported script and only add `--run-script` when approved. Keep test values fictional, ask before connecting a producer and let the user choose access. You can share the resulting JSON independently of the app.
+
+**For a new native integration or an unsupported system action**, adapt the [native Downloads example](WIDGETS.md#native-extensions).
 
 1. In `badge()`, use `AnyView(Label("Exports", systemImage: "folder.fill"))` for an SF Symbol. For an installed app’s artwork, load `NSWorkspace.shared.icon(forFile: appURL.path)` into a resizable SwiftUI `Image(nsImage:)`. Keep the badge legible at 118 × 34 points.
 2. Put buttons in `panel(close:)`. Register the widget in [AppWidget.swift](Sources/AppWidget.swift) with a unique ID. Using the app’s bundle ID connects its **Running apps** icon to the panel.

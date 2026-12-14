@@ -54,6 +54,15 @@ struct Shelf: View {
                 }
                 .padding(WidgetLibrary.padding)
                 .frame(width:layout.width)
+                .background {
+                    if let id = layout.visible.compactMap({ item -> UUID? in
+                        guard case .custom(let id) = item,let record = library.record(id),
+                              record.allowed.contains(Recipe.themeScript),record.active != nil else { return nil }
+                        return id
+                    }).first,let active = library.design(id) {
+                        ScriptBackdrop(player:library.canvasSession(id).player,tint:active.tint.color)
+                    }
+                }
                 .modifier(Rail())
             }
         }

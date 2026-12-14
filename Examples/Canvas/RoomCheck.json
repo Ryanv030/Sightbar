@@ -1,0 +1,40 @@
+{
+  "title": "Room check",
+  "tint": "lavender",
+  "readings": [
+    "wifiSignal",
+    "wifiRate"
+  ],
+  "actions": [],
+  "warnBelow": 0,
+  "canvas": {
+    "version": 1,
+    "height": 223,
+    "state": {
+      "saved": 0
+    },
+    "badge": [
+      {"type":"symbol","x":9,"y":17,"name":"wifi","color":"tint","size":16},
+      {"type":"text","x":108,"y":17,"text":["if",["and",["has","$wifiSignal"],["<","@saved",0]],["cat",["if",[">",["-","$wifiSignal","@saved"],0],"+",""],["-","$wifiSignal","@saved"]," dB"],"$wifiSignal"],"size":13,"color":["if",["and",["has","$wifiSignal"],["<","@saved",0]],["if",[">=",["-","$wifiSignal","@saved"],0],"tint","peach"],"cream"],"align":"right","weight":700}
+    ],
+    "panel": [
+      {"type":"rect","x":0,"y":0,"width":320,"height":95,"color":"#3D3157","radius":15,"gradient":"#242136"},
+      {"type":"ellipse","x":34,"y":41,"width":12,"height":12,"color":"tint"},
+      {"type":"arc","x":40,"y":47,"radius":["+",13,["*",6,"$i"]],"start":0,"end":360,"stroke":1.8,"color":"tint","show":["has","$wifiSignal"],"repeat":4,"opacity":["+",0.53,["*",0.43,["sin",["-",["*",2,"$t"],["*",1.35,"$i"]]]]]},
+      {"type":"text","x":92,"y":31,"text":"$wifiSignal","size":24,"color":"cream","weight":700},
+      {"type":"text","x":92,"y":63,"text":["if",["and",["has","$wifiSignal"],["<","@saved",0]],["if",["==",["-","$wifiSignal","@saved"],0],"Same strength",["cat",["abs",["-","$wifiSignal","@saved"]],["if",[">",["-","$wifiSignal","@saved"],0]," dB stronger"," dB weaker"]]],["if",["<","@saved",0],"Waiting for Wi-Fi","Set a reference below"]],"size":14,"color":["if",["and",["has","$wifiSignal"],["<","@saved",0]],["if",[">=",["-","$wifiSignal","@saved"],0],"tint","peach"],"cream"],"weight":600,"width":210},
+      {"type":"info","x":288,"y":8,"source":"wifiSignal"},
+      {"type":"rect","x":13,"y":116,"width":294,"height":4,"color":"#514860","radius":2},
+      {"type":"rect","x":13,"y":116,"width":["-",["+",13,["*",4.9,["clamp",["+","$wifiSignal",95],0,60]]],13],"height":4,"color":"tint","radius":2,"show":["has","$wifiSignal"]},
+      {"type":"rect","x":["-",["+",13,["*",4.9,["clamp",["+","@saved",95],0,60]]],1.5],"y":106,"width":3,"height":24,"color":"#FFE2A8","radius":1.5,"show":["<","@saved",0]},
+      {"type":"ellipse","x":["-",["+",13,["*",4.9,["clamp",["+","$wifiSignal",95],0,60]]],6],"y":112,"width":12,"height":12,"color":"cream","show":["has","$wifiSignal"]},
+      {"type":"text","x":12,"y":145,"text":["if",["<","@saved",0],["cat","Reference  ","@saved"," dBm"],"No reference yet"],"size":12,"color":["if",["<","@saved",0],"#FFE2A8","dim"],"weight":600},
+      {"type":"text","x":310,"y":145,"text":"Stronger →","size":11,"color":"dim","align":"right","weight":700},
+      {"type":"text","x":11,"y":171,"text":"Link to router","size":12,"color":"dim"},
+      {"type":"text","x":279,"y":171,"text":"$wifiRate","size":13,"color":"cream","align":"right","weight":700},
+      {"type":"info","x":286,"y":159,"source":"wifiRate"},
+      {"type":"button","x":0,"y":192,"width":212,"height":30,"text":["if",["<","@saved",0],"Replace reference","Set reference here"],"set":"saved","value":"$wifiSignal"},
+      {"type":"button","x":220,"y":192,"width":100,"height":30,"text":"Clear","set":"saved","value":0,"color":"cream","background":"#353045"}
+    ]
+  }
+}

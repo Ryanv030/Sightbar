@@ -7,8 +7,7 @@ struct StudioError: LocalizedError {
     var errorDescription:String? { message }
 }
 
-// This is the complete portable format. No URLs, commands, file paths,
-// executable code or user data can enter an installed widget through it.
+// Portable designs carry no permissions. Only the drawing service handles script source.
 struct Recipe: Codable,Equatable {
     enum Reading:String,Codable,CaseIterable {
         case battery, storage, uptime, clock, date, fans, volume, airpods, tokens, week, codex, reset, focus, working, attention, done, whisper
@@ -140,6 +139,7 @@ struct Recipe: Codable,Equatable {
     var actions:[Action]
     var warnBelow:Int
     var symbol:String? = nil
+    var canvas:WidgetCanvas? = nil
 
     static let symbols = ["star.fill","heart.fill","bolt.fill","moon.fill","flame.fill","bell.fill",
                           "envelope.fill","bubble.left.fill","tray.fill","music.note","headphones","gamecontroller.fill",
@@ -155,11 +155,11 @@ struct Recipe: Codable,Equatable {
     static let processors = Recipe(title:"CPU & GPU",tint:.lavender,readings:[.cpu,.gpu],actions:[],warnBelow:0)
     static let wifi = Recipe(title:"Wi-Fi",tint:.peach,readings:[.wifiSignal,.wifiNoise,.wifiSNR,.wifiRate],actions:[],warnBelow:0)
     static let macTemplates:[Recipe] = [.network,.bluetooth,.processors,.wifi]
-    var pairedLoad:Bool { readings == [.cpu,.gpu] }
+    var pairedLoad:Bool { canvas == nil && readings == [.cpu,.gpu] }
     var usesBluetooth:Bool { readings.contains(where:\.isBluetooth) }
     // Existing Network starters keep their daily total as the first panel row.
     var pairedRates:Bool {
-        readings.first == .dataToday && readings.allSatisfy(\.isNetwork) &&
+        canvas == nil && readings.first == .dataToday && readings.allSatisfy(\.isNetwork) &&
         readings.contains(.download) && readings.contains(.upload)
     }
     var supportsWarnings:Bool { readings.contains { $0 == .battery || $0 == .airpods || $0 == .codex } }
@@ -188,26 +188,35 @@ struct Recipe: Codable,Equatable {
     var firstTint:Color { colors(for:tint).first }
     var secondTint:Color { colors(for:tint).second }
 
-    var valid:Bool {
+    private var validFields:Bool {
         title == title.trimmingCharacters(in:.whitespacesAndNewlines) && (1...32).contains(title.count)
         && !title.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
         && (symbol.map(Self.symbols.contains) ?? true)
-        && (1...4).contains(readings.count) && Set(readings).count == readings.count
+        && ((canvas?.scripted == true ? 0 : 1)...4).contains(readings.count) && Set(readings).count == readings.count
         && (!actions.contains(.copyNote) || readings.contains(.whisper))
         && actions.count <= 3 && Set(actions).count == actions.count && (0...100).contains(warnBelow)
     }
+    var valid:Bool {
+        guard validFields else { return false }
+        guard let canvas else { return true }
+        return (try? canvas.validate(readings:readings)) != nil && json.count <= canvas.byteLimit
+    }
     var json:Data {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted,.sortedKeys]
+        encoder.outputFormatting = [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
+        if let data = try? encoder.encode(self), data.count <= (canvas?.byteLimit ?? 8192) { return data }
+        encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
         return (try? encoder.encode(self)) ?? Data()
     }
     static func parse(_ data:Data) throws -> Self {
-        guard data.count <= 8192, let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {
-            throw StudioError("Use one JSON object of at most 8 KB.")
+        guard data.count <= WidgetCanvas.maxBytes, let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+            throw StudioError("Use one JSON object up to 64 KiB for scripts, 32 KiB for layers or 8 KiB for standard widgets.")
         }
+        if let raw = obj["canvas"] { try WidgetCanvas.checkEnvelope(raw) }
+        else if data.count > 8192 { throw StudioError("Standard widgets must fit in 8 KB.") }
         let required:Set<String> = ["title","tint","readings","actions","warnBelow"]
-        guard Set(obj.keys).subtracting(["symbol"]) == required else {
-            throw StudioError("Use title, tint, readings, actions, warnBelow and optionally symbol. No other fields are allowed.")
+        guard Set(obj.keys).subtracting(["symbol","canvas"]) == required else {
+            throw StudioError("Use title, tint, readings, actions, warnBelow and optionally symbol or canvas. No other fields are allowed.")
         }
         if let icon = obj["symbol"], !symbols.contains(icon as? String ?? "") {
             throw StudioError("Unsupported symbol. Choose one from the icon menu or omit symbol.")
@@ -218,7 +227,23 @@ struct Recipe: Codable,Equatable {
         if let actions = obj["actions"] as? [String], actions.contains(where:{ Action(rawValue:$0) == nil }) {
             throw StudioError("Unknown button. Use a supported ID or openApp for a locally chosen app.")
         }
-        guard let recipe = try? JSONDecoder().decode(Self.self,from:data),recipe.valid else {
+        let recipe:Recipe
+        do { recipe = try JSONDecoder().decode(Self.self,from:data) }
+        catch let error as DecodingError {
+            guard obj["canvas"] != nil else { throw StudioError("Invalid fields. Check title, tint, readings, actions and warnBelow.") }
+            let path:String
+            switch error {
+            case .keyNotFound(let k,let c):path = (c.codingPath + [k]).map(\.stringValue).joined(separator:".")
+            case .typeMismatch(_,let c),.valueNotFound(_,let c),.dataCorrupted(let c):path = c.codingPath.map(\.stringValue).joined(separator:".")
+            @unknown default:path = "canvas"
+            }
+            throw StudioError("Check \(path). Use the types and required fields in the widget guide.")
+        }
+        if let canvas = recipe.canvas {
+            try canvas.validate(readings:recipe.readings)
+            guard data.count <= canvas.byteLimit,recipe.json.count <= canvas.byteLimit else { throw StudioError("Canvas exceeds its \(canvas.byteLimit/1024) KiB limit.") }
+        }
+        guard recipe.validFields else {
             throw StudioError("Invalid widget. Check the name, icon, tint, 1–4 readings, 0–3 buttons and 0–100 warning. Use Copy prompt for the supported IDs.")
         }
         return recipe
@@ -226,7 +251,7 @@ struct Recipe: Codable,Equatable {
     // Chat clients may copy a code block or the whole message. Accept one
     // unambiguous block and always pass its contents through the import validator.
     static func generated(_ text:String) throws -> Self {
-        guard text.utf8.count <= 16384 else { throw StudioError("Copy only the widget code. Designs must fit in 8 KB.") }
+        guard text.utf8.count <= WidgetCanvas.maxBytes + 8192 else { throw StudioError("Copy only the widget code. Canvas designs must fit in 32 KiB for layers or 64 KiB for scripts.") }
         var body = text.trimmingCharacters(in:.whitespacesAndNewlines)
         if !body.hasPrefix("{") {
             let parts = body.components(separatedBy:"```")
@@ -237,7 +262,11 @@ struct Recipe: Codable,Equatable {
             }
             body = parts[1][line...].trimmingCharacters(in:.whitespacesAndNewlines)
         }
-        return try parse(Data(body.utf8))
+        let recipe = try parse(Data(body.utf8))
+        if recipe.canvas == nil && text.utf8.count > 16384 {
+            throw StudioError("Copy only the standard widget code. Keep it under 8 KB.")
+        }
+        return recipe
     }
     static var format:String {
         """
@@ -265,7 +294,7 @@ struct Recipe: Codable,Equatable {
         For Whisper Notes, whisper previews the latest transcription
         and copyNote copies its entire text. Always include whisper with copyNote. With just whisper and copyNote the panel offers up to five recent notes.
         Use this JSON shape with your own combination. \(String(decoding:Recipe.dateAndTime.json,as:UTF8.self))
-        Buttons require user interaction. No extra fields, scripts, file paths, URLs or permission grants.
+        You may also include canvas as defined below. Buttons require user interaction. No extra fields, file paths, URLs or permission grants. JavaScript is only supported in canvas version 2.
         """
     }
 }
@@ -280,11 +309,22 @@ struct SavedWidget:Identifiable,Codable,Equatable {
 struct ReadingValue {
     let text:String
     var percent:Int?
-    init(_ text:String,_ percent:Int? = nil) { self.text = text; self.percent = percent }
+    var amount:Double?
+    init(_ text:String,_ percent:Int? = nil,amount:Double? = nil) {
+        self.text = text
+        self.percent = percent
+        self.amount = amount
+    }
+    var atom:CanvasAtom {
+        let n = amount ?? (wifiNumber ?? percent).map(Double.init)
+        return CanvasAtom(text:text,number:n.flatMap { $0.isFinite && abs($0) <= 1e15 ? $0 : nil })
+    }
     var strength:WiFiStrength?
-    init(signal link:WiFiLink?) {
-        text = link?.text(.wifiSignal) ?? "—"
-        strength = link?.strength
+    var wifiNumber:Int?
+    init(wifi link:WiFiLink?,reading:Recipe.Reading) {
+        text = link?.text(reading) ?? "—"
+        strength = reading == .wifiSignal ? link?.strength : nil
+        wifiNumber = link?.number(reading)
     }
     var badgeText:String { strength?.rawValue ?? text }
     var detailText:String { strength.map { $0.rawValue + " · " + text } ?? text }
@@ -302,23 +342,29 @@ struct ReadingValue {
         if preview { return kind.sample }
         let tokens = library.tokens
         switch kind {
-        case .wifiSignal: return ReadingValue(signal:library.metrics.wifi)
-        case .cpu,.gpu,.wifiNoise,.wifiSNR,.wifiRate:
-            return ReadingValue(library.metrics.text(kind))
+        case .wifiSignal,.wifiNoise,.wifiSNR,.wifiRate:
+            return ReadingValue(wifi:library.metrics.wifi,reading:kind)
+        case .cpu,.gpu:
+            let text = library.metrics.text(kind)
+            return ReadingValue(text,amount:Double(text.dropLast()))
         case .btConnected,.btPaired:
             let bt = library.bluetooth
             guard bt.gate.enabled else { return ReadingValue("Disabled") }
             guard let report = bt.report else { return ReadingValue("—") }
             if !report.powered { return ReadingValue("Off") }
-            return ReadingValue(String(kind == .btConnected ? report.connectedCount : report.devices.count))
-        case .feed: return ReadingValue(id.flatMap { library.feeds[$0]?.value } ?? "Waiting")
+            let count = kind == .btConnected ? report.connectedCount : report.devices.count
+            return ReadingValue(String(count),amount:Double(count))
+        case .feed:
+            let text = id.flatMap { library.feeds[$0]?.value } ?? "Waiting"
+            return ReadingValue(text,amount:Double(text))
         case .dataToday,.download,.upload,.session:
             let meter = library.network
             guard meter.available else { return ReadingValue("—") }
-            if kind == .dataToday { return ReadingValue(Traffic.formatTotal(meter.day.bytes.total)) }
-            if kind == .session { return ReadingValue(Traffic.formatTotal(meter.session.total)) }
+            if kind == .dataToday { return ReadingValue(Traffic.formatTotal(meter.day.bytes.total),amount:Double(meter.day.bytes.total)) }
+            if kind == .session { return ReadingValue(Traffic.formatTotal(meter.session.total),amount:Double(meter.session.total)) }
             guard let speed = meter.speed else { return ReadingValue("—") }
-            return ReadingValue(Traffic.formatRate(kind == .download ? speed.down : speed.up))
+            let bytes = kind == .download ? speed.down : speed.up
+            return ReadingValue(Traffic.formatRate(bytes),amount:Double(bytes)*8/1_000_000)
         case .whisper: return ReadingValue("Notes")
         case .clock: return ReadingValue(now.formatted(date:.omitted,time:.shortened))
         case .date: return ReadingValue(now.formatted(.dateTime.month(.abbreviated).day()))
@@ -336,13 +382,13 @@ struct ReadingValue {
             }
         case .uptime:
             let minutes = Int(ProcessInfo.processInfo.systemUptime/60)
-            return ReadingValue("\(minutes/60)h \(minutes%60)m")
+            return ReadingValue("\(minutes/60)h \(minutes%60)m",amount:Double(minutes))
         case .storage:
             if let capacity = try? URL(fileURLWithPath:"/").resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity {
-                return ReadingValue(ByteCountFormatter.string(fromByteCount:Int64(capacity),countStyle:.file))
+                return ReadingValue(ByteCountFormatter.string(fromByteCount:Int64(capacity),countStyle:.file),amount:Double(capacity))
             }
-        case .fans: return ReadingValue(meters.reading+" RPM")
-        case .volume: return ReadingValue(meters.sound.muted == true ? "Muted" : meters.percent)
+        case .fans: return ReadingValue(meters.reading+" RPM",amount:Double(meters.reading))
+        case .volume: return ReadingValue(meters.sound.muted == true ? "Muted" : meters.percent,amount:meters.sound.level.map { Double($0)*100 })
         case .airpods:
             guard library.bluetooth.gate.enabled else { return ReadingValue("Off") }
             let bt = library.bluetooth
@@ -356,14 +402,14 @@ struct ReadingValue {
             guard tokens.gate.enabled else { return ReadingValue("Off") }
             if let totals = tokens.totals {
                 let count = kind == .tokens ? totals.today.total : totals.week.total
-                return ReadingValue(TokenTotals.compact(count) + (tokens.stale ? " •" : " TOK"))
+                return ReadingValue(TokenTotals.compact(count) + (tokens.stale ? " •" : " TOK"),amount:Double(count))
             }
         case .working,.attention,.done:
             guard library.tower.gate.enabled else { return ReadingValue("Off") }
             guard let live = library.tower.live else { break }
             let lane:TowerLane = kind == .working ? .working : kind == .attention ? .attention : .done
-            return ReadingValue(String(live.count(lane)))
-        case .focus: return ReadingValue(library.focus.active ? "Focused" : "Off")
+            return ReadingValue(String(live.count(lane)),amount:Double(live.count(lane)))
+        case .focus: return ReadingValue(library.focus.active ? "Focused" : "Off",amount:library.focus.active ? 1 : 0)
         case .codex,.reset:
             guard tokens.gate.enabled else { return ReadingValue("Off") }
             guard let limit = tokens.totals?.limits.filter({ $0.provider == "openai" && $0.end > now.timeIntervalSince1970*1000 })
@@ -371,7 +417,7 @@ struct ReadingValue {
             let left = 100 - Int(min(100,max(0,limit.pct)).rounded())
             let mins = Int(ceil((limit.end/1000-now.timeIntervalSince1970)/60))
             let time = mins > 1440 ? "\(mins/1440)d \(mins/60%24)h" : "\(mins/60)h \(mins%60)m"
-            return kind == .codex ? ReadingValue("\(left)%" + (tokens.stale ? " •" : ""),left) : ReadingValue(time)
+            return kind == .codex ? ReadingValue("\(left)%" + (tokens.stale ? " •" : ""),left) : ReadingValue(time,amount:Double(mins))
         }
         return ReadingValue("—")
     }
@@ -391,10 +437,11 @@ struct RecipeContent: View {
     @ObservedObject private var network:NetworkMeter
     @ObservedObject private var metrics:MacMetrics
     let preview:Bool
+    let sampleSession:CanvasSession?
     let explanation:Binding<Recipe.Reading?>?
     let open: ((Widget) -> Void)?
     let close: () -> Void
-    init(_ design:Recipe,id:UUID? = nil,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,explanation:Binding<Recipe.Reading?>? = nil,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
+    init(_ design:Recipe,id:UUID? = nil,badge:Bool = false,meters:Instruments,library:WidgetLibrary,preview:Bool = false,sampleSession:CanvasSession? = nil,explanation:Binding<Recipe.Reading?>? = nil,open:((Widget)->Void)? = nil,close:@escaping () -> Void = {}) {
         self.id = id
         self.design = design
         self.badge = badge
@@ -408,6 +455,7 @@ struct RecipeContent: View {
         network = library.network
         metrics = library.metrics
         self.preview = preview
+        self.sampleSession = sampleSession
         self.explanation = explanation
         self.open = open
         self.close = close
@@ -415,7 +463,9 @@ struct RecipeContent: View {
     var body:some View {
         TimelineView(.periodic(from:.now,by:20)) { context in
             let reader = Readings(meters:meters,library:library)
-            if badge && design.pairedLoad {
+            if badge,let program = design.canvas {
+                surface(program,reader,context.date)
+            } else if badge && design.pairedLoad {
                 LoadBadge(cpu:reader.value(.cpu,now:context.date,preview:preview).text,
                           gpu:reader.value(.gpu,now:context.date,preview:preview).text,design:design)
             } else if badge && design.pairedRates {
@@ -436,57 +486,18 @@ struct RecipeContent: View {
                 }.font(.system(size:13,weight:.bold,design:.rounded)).padding(.horizontal,5)
             } else {
                 VStack(spacing:7) {
-                    ForEach(design.readings,id:\.self) { metric in
-                        if design.pairedLoad {
-                            LoadHistory(metric:metric,text:reader.value(metric,now:context.date,preview:preview).text,
-                                        values:preview ? metric.sampleHistory : metrics.history.map { metric == .cpu ? $0.cpu : $0.gpu },
-                                        tint:metric == .cpu ? design.firstTint : design.secondTint,explanation:explanation)
-                        } else if metric == .whisper {
-                            WhisperPreview(notes:notes,lines:open == nil ? (design.readings.count == 4 ? 1 : 2) : 5,tint:design.tint.color,
-                                           preview:open == nil,settings:{ open?(.integrations) })
-                        } else {
-                            let value = reader.value(metric,now:context.date,id:id,preview:preview)
-                            HStack {
-                                Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
-                                Spacer()
-                                Text(verbatim:value.detailText).lineLimit(1).minimumScaleFactor(0.82).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
-                                if let explanation,let text = metric.explanation(value:value.text) {
-                                    ReadingInfoButton(metric:metric,selection:explanation,text:text)
-                                }
-                            }.padding(.horizontal,10).frame(height:open == nil && design.readings.count == 4 ? 25 : 31)
-                             .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
-                        }
+                    if let program = design.canvas {
+                        surface(program,reader,context.date)
+                    } else {
+                        standardRows(reader,context.date)
                     }
                     if let metric = explanation?.wrappedValue,design.readings.contains(metric) {
                         let value = reader.value(metric,now:context.date,id:id,preview:preview)
                         if let text = metric.explanation(value:value.text) {
-                            ReadingExplanation(metric:metric,value:value.detailText,text:text)
+                            ReadingExplanation(metric:metric,value:value,text:text)
                         }
                     }
-                    if !design.actions.isEmpty {
-                        HStack(spacing:5) {
-                            ForEach(design.actions,id:\.self) { action in
-                                Button {
-                                    guard let open, let id, library.design(id)?.actions.contains(action) == true else { return }
-                                    if let target = action.panel { open(target) }
-                                    else if action == .focus { if !focus.apply() { open(.app(focus.id)) } }
-                                    else if action == .copyNote { notes.copy(onSuccess:close) }
-                                    else if action == .mute { meters.mute() }
-                                    else if action == .openApp, let app = library.binding(id) {
-                                        WidgetLink.open(app) { success in if success { close() } }
-                                    }
-                                } label: {
-                                    HStack(spacing:4) {
-                                        Image(systemName:action.symbol)
-                                        Text(buttonTitle(action)).lineLimit(1).minimumScaleFactor(0.75)
-                                    }.font(.system(size:11,weight:.semibold)).foregroundStyle(design.tint.color)
-                                        .padding(.horizontal,5)
-                                        .frame(maxWidth:.infinity).frame(height:30)
-                                        .background(design.tint.color.opacity(0.12),in:Capsule()).contentShape(Capsule())
-                                }.disabled(open == nil || (action == .openApp && id.flatMap(library.binding) == nil) || (action == .copyNote && notes.text == nil) || (action == .mute && !meters.sound.canMute) || (action == .focus && focus.busy))
-                            }
-                        }.padding(.top,3)
-                    }
+                    actions
                 }
             }
         }.onChange(of:design.readings,initial:true) {
@@ -494,6 +505,77 @@ struct RecipeContent: View {
             if design.readings.contains(where: { $0.isTower }) { tower.refresh() }
             if design.usesBluetooth { bluetooth.refresh() }
             if design.readings.contains(where:{ [.tokens,.week,.codex,.reset].contains($0) }) { tokens.refresh() }
+        }
+    }
+
+    @ViewBuilder private func surface(_ program:WidgetCanvas,_ reader:Readings,_ date:Date) -> some View {
+        if let session = preview ? sampleSession : id.map(library.canvasSession) {
+            let values = Dictionary(uniqueKeysWithValues:design.readings.map {
+                ($0,reader.value($0,now:date,id:id,preview:preview))
+            })
+            let feed = !preview && values[.feed] != nil ? id.flatMap { library.feeds[$0] } : nil
+            if program.scripted {
+                ScriptSurface(program:program,tint:design.tint,badge:badge,preview:preview,
+                              visible:!session.still && (preview || !badge || library.barVisible),
+                              allowBackdrop:id.flatMap(library.record)?.allowed.contains(Recipe.themeScript) == true,
+                              inputs:program.inputs(values,feed:feed,preview:preview),player:session.player)
+                    .id(ObjectIdentifier(session.player))
+            } else {
+                CanvasSurface(program:program,tint:design.tint.color,badge:badge,preview:preview,
+                              visible:preview || !badge || library.barVisible,readings:values,
+                              feed:feed,session:session,explanation:explanation)
+            }
+        }
+    }
+
+    private func standardRows(_ reader:Readings,_ now:Date) -> some View {
+        ForEach(design.readings,id:\.self) { metric in
+            if design.pairedLoad {
+                LoadHistory(metric:metric,text:reader.value(metric,now:now,preview:preview).text,
+                            values:preview ? metric.sampleHistory : metrics.history.map { metric == .cpu ? $0.cpu : $0.gpu },
+                            tint:metric == .cpu ? design.firstTint : design.secondTint,explanation:explanation)
+            } else if metric == .whisper {
+                WhisperPreview(notes:notes,lines:open == nil ? (design.readings.count == 4 ? 1 : 2) : 5,tint:design.tint.color,
+                               preview:open == nil,settings:{ open?(.integrations) })
+            } else {
+                let value = reader.value(metric,now:now,id:id,preview:preview)
+                HStack {
+                    Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
+                    Spacer()
+                    Text(verbatim:value.detailText).lineLimit(1).minimumScaleFactor(0.82).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
+                    if let explanation,let text = metric.tooltip(for:value) {
+                        ReadingInfoButton(metric:metric,selection:explanation,text:text)
+                    }
+                }.padding(.horizontal,10).frame(height:open == nil && design.readings.count == 4 ? 25 : 31)
+                 .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
+            }
+        }
+    }
+
+    @ViewBuilder private var actions:some View {
+        if !design.actions.isEmpty {
+            HStack(spacing:5) {
+                ForEach(design.actions,id:\.self) { action in
+                    Button {
+                        guard let open, let id, library.design(id)?.actions.contains(action) == true else { return }
+                        if let target = action.panel { open(target) }
+                        else if action == .focus { if !focus.apply() { open(.app(focus.id)) } }
+                        else if action == .copyNote { notes.copy(onSuccess:close) }
+                        else if action == .mute { meters.mute() }
+                        else if action == .openApp, let app = library.binding(id) {
+                            WidgetLink.open(app) { success in if success { close() } }
+                        }
+                    } label: {
+                        HStack(spacing:4) {
+                            Image(systemName:action.symbol)
+                            Text(buttonTitle(action)).lineLimit(1).minimumScaleFactor(0.75)
+                        }.font(.system(size:11,weight:.semibold)).foregroundStyle(design.tint.color)
+                            .padding(.horizontal,5)
+                            .frame(maxWidth:.infinity).frame(height:30)
+                            .background(design.tint.color.opacity(0.12),in:Capsule()).contentShape(Capsule())
+                    }.disabled(open == nil || (action == .openApp && id.flatMap(library.binding) == nil) || (action == .copyNote && notes.text == nil) || (action == .mute && !meters.sound.canMute) || (action == .focus && focus.busy))
+                }
+            }.padding(.top,3)
         }
     }
     private func buttonTitle(_ action:Recipe.Action) -> String {

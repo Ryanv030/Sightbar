@@ -4,18 +4,19 @@
 
 Open **Sliders → Create custom widget** to edit [Network](Examples/Network.json), [Bluetooth](Examples/Bluetooth.json), [CPU & GPU](Examples/Processors.json) or [Wi-Fi](Examples/WiFi.json). Or import [Desk check](Examples/DeskCheck.json) to combine several kinds of Mac readings. The **More templates** menu only uses built-in Mac features. The following designs are optional imports that depend on your setup. [AirPods](Examples/AirPods.json) needs paired earbuds, [Deep work](Examples/DeepWork.json) uses Token Meter and Grok Bot, [Whisper Notes](Examples/WhisperNotes.json) uses the app of the same name and [Agent desk](Examples/AgentDesk.json) uses T3 Code and Token Meter.
 
-No build tools or model are needed. Export from a saved widget or from Studio. Designs accept five required fields and an optional icon. The total file size is at most 8 KiB. Unknown fields are rejected.
+No build tools or model are needed. Export from a saved widget or from Studio. Standard designs accept five required fields and an optional icon, up to 8 KiB. Add an optional [canvas](Docs/Canvas.md) for your own badge, panel, graphics and local interaction logic. Version 1 supports up to 32 KiB. [Canvas 2](Docs/Scripts.md) supports up to 64 KiB including a JavaScript drawing program. It requires separate approval to run. Unknown fields are rejected.
 
 | Field | Accepted values |
 | --- | --- |
 | title | 1–32 characters with no control characters or surrounding whitespace |
 | tint | lime, sky, peach, lavender, pink |
-| readings | 1–4 unique entries from battery, storage, uptime, clock, date, cpu, gpu, wifiSignal, wifiNoise, wifiSNR, wifiRate, fans, volume, btConnected, btPaired, airpods, tokens, week, codex, reset, focus, working, attention, done, whisper, dataToday, download, upload, session, feed |
+| readings | 1–4 unique entries (Canvas 2 also allows zero) from battery, storage, uptime, clock, date, cpu, gpu, wifiSignal, wifiNoise, wifiSNR, wifiRate, fans, volume, btConnected, btPaired, airpods, tokens, week, codex, reset, focus, working, attention, done, whisper, dataToday, download, upload, session, feed |
 | actions | 0–3 unique entries from focus, mute, bluetooth, fans, volume, tokens, grok, tower, copyNote, openApp |
 | warnBelow | Integer from 0 through 100 for battery, AirPods and Codex percentages. Use zero to disable warnings |
+| canvas | Optional [versioned drawing and interaction program](Docs/Canvas.md). Use **Edit widget code** in Studio to revise. |
 | symbol | Optional SF Symbol from the icon picker or the list in `--widget-guide`. Omit it for the automatic icon. |
 
-**Access** is local to each saved widget. The first save and newly requested permissions prompt for review. Renames, color changes and removing features preserve the existing choices for everything you keep. Unchecked items stay in the editable design but disappear from the live widget. When no readings are allowed, the widget pauses. Open a paused widget to change **Access**. Existing widgets retain their previously available features. Exports never include approvals, live values, local folders or app bindings.
+**Access** is local to each saved widget. The first save, new permissions and changes to the canvas program prompt for review. Renaming the widget or changing its accent preserves existing choices. Unchecked items stay in the editable design. A canvas can still draw its artwork but receives no data from disabled readings. Standard and Canvas 1 widgets pause when no readings are allowed. Canvas 2 pauses when **Run JavaScript** is unchecked. Open a paused widget to change **Access**. Existing widgets retain their previously available features. Exports never include approvals, live values, local folders or app bindings.
 
 Importing a recipe never grants access. Choose **Integrations** from the sunglasses menu to turn on a source. The `btConnected` and `btPaired` counts, `airpods` reading and `bluetooth` action require Bluetooth. The `tokens`, `week`, `codex` and `reset` readings require Token Meter. Agent readings require T3 Code. The `whisper` reading previews the latest Whisper Notes transcript in an opened widget. The `copyNote` action requires that reading and copies the full displayed note. When these are the only reading and action, the badge copies the latest note and its chevron opens up to five recent notes from the selected folder. Studio substitutes a sample. See [setup](Docs/Guide.md#whisper-notes).
 
@@ -37,7 +38,7 @@ Copy the resulting JSON code block. Paste it into the box that opened in Studio 
 
 When editing a saved widget, the copied prompt includes the portable draft. A successful preview revises that draft. Choose **New** first to make a separate widget. Importing a file always starts a separate design.
 
-An agent with terminal access can get the exact supported format and check a file locally. Both commands exit without starting the bar or installing anything.
+An agent with terminal access can get the exact supported format, check a file and [render a sample PNG](Docs/Canvas.md#check-a-design-locally). These commands exit without starting the bar or installing anything.
 
 ```sh
 app=/Applications/Sightbar.app/Contents/MacOS/Sightbar
@@ -61,7 +62,7 @@ IFS= read -r widget_file
 printf '%s\n' '{"value":"3 ready"}' > "$widget_file.tmp" && mv "$widget_file.tmp" "$widget_file"
 ```
 
-Write a regular UTF-8 JSON file of at most 1,024 bytes, with just one string named `value`. Use 1–32 printable characters without surrounding whitespace. Replace the file atomically. Symbolic links are rejected. Keep values short for the badge. Missing or invalid data shows **Waiting**. The panel shows when the file last changed.
+Write a regular UTF-8 JSON file of at most 1,024 bytes, with a string named `value` and, for a canvas, an optional [fields object](Docs/Canvas.md#connect-your-app). Use 1–32 printable characters without surrounding whitespace. Replace the file atomically. Symbolic links are rejected. Keep values short for the badge. Missing or invalid data shows **Waiting**. The panel shows when the file last changed.
 
 Sightbar reads on opening and about every 15 seconds while visible. Put `feed` first to show the value on the bar. Disabling this reading or removing the widget stops its reads. Stop your producer separately and remove its file when you no longer want it. No source, app choice or path travels with the JSON.
 
@@ -71,7 +72,7 @@ The Mac templates get their **ⓘ** buttons from [ReadingHelp.swift](Sources/Rea
 
 ## Native extensions
 
-A widget has a small badge and a panel. These are native SwiftUI components compiled into the app. Portable JSON selects the supported components and their settings. Sightbar does not render web pages or run HTML, CSS or JavaScript from an imported design. To add a new layout or interactive control, implement it in SwiftUI and rebuild Sightbar. Only build code you trust. There is no downloaded plugin loader or sandbox for third-party code.
+Start with a [canvas](Docs/Canvas.md) for original layouts and interactive graphics. Sightbar draws the supplied instructions with SwiftUI. Adding a design that uses supported inputs and operations needs no native build. A new privileged action, renderer feature or native data provider requires a code change. Canvas 2 runs approved JavaScript in a separate drawing worker. Widgets cannot load Swift, HTML or CSS. Only build native code you trust.
 
 1. Create a Swift file in Sources. This example gives Finder a shortcut to Downloads.
 

@@ -16,6 +16,32 @@ import UniformTypeIdentifiers
     @Published private(set) var error = false
     @Published private(set) var previous:Recipe?
     var fileDialog = false
+    @Published private(set) var editingCode = false
+    @Published private(set) var editingScript = false
+    var acceptsWidgetPaste:Bool { awaitingReply && !editingCode }
+    // Examples are ordinary portable files. None of the renderers know which
+    // designs ship with the app.
+    static let canvases:[Recipe] = {
+        let resources = Bundle.main.urls(forResourcesWithExtension:"json",subdirectory:"Widgets") ?? []
+        return resources.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap {
+            guard let design = try? WidgetTools.load($0),design.canvas != nil else { return nil }
+            return design
+        }
+    }()
+
+    func editScript() {
+        guard design.valid,let script = design.canvas?.script else { return }
+        updateReply(script.joined(separator:"\n"))
+        editingCode = true
+        editingScript = true
+        awaitingReply = true
+    }
+
+    func editCode() {
+        updateReply(String(decoding:design.json,as:UTF8.self))
+        editingCode = true
+        awaitingReply = true
+    }
 
     // A nil design opens the welcome page. An explicit blank opens the editor.
     func start(_ id:UUID? = nil,design:Recipe? = nil) {
@@ -24,7 +50,7 @@ import UniformTypeIdentifiers
         editing = id
         // Saved designs predate templates. Preserve the simpler view after a rename or recolor.
         template = design.flatMap { draft in
-            Recipe.starters.first { $0.readings == draft.readings && $0.actions == draft.actions }
+            draft.canvas == nil ? Recipe.starters.first { $0.readings == draft.readings && $0.actions == draft.actions } : nil
         }
         previous = nil
         cancelReply()
@@ -39,6 +65,8 @@ import UniformTypeIdentifiers
 
     func cancelReply() {
         awaitingReply = false
+        editingCode = false
+        editingScript = false
         replyText = ""
         message = nil
         error = false
@@ -51,7 +79,7 @@ import UniformTypeIdentifiers
             if !event.isARepeat { previewReply() }
             return true
         }
-        guard !editingText else { return false }
+        guard !editingText,!editingCode else { return false }
         switch event.charactersIgnoringModifiers {
         case "c": if !event.isARepeat { copyForAgent(to:board) }
         case "v": if !event.isARepeat { pasteDesign(from:board) }
@@ -63,6 +91,7 @@ import UniformTypeIdentifiers
     private var prompt:String { WidgetTools.prompt(for:designing && design != .blank ? design : nil) }
 
     func copyForAgent(to board:NSPasteboard = .general) {
+        if editingScript { return }
         board.clearContents()
         guard board.setString(prompt,forType:.string) else {
             error = true
@@ -74,6 +103,24 @@ import UniformTypeIdentifiers
         awaitingReply = true
     }
 
+    func copySample(_ frame:ScriptFrame?,to board:NSPasteboard = .general) {
+        guard design.canvas?.scripted != true || frame != nil else {
+            error = true
+            message = "Choose Run sample and wait for a preview before copying."
+            return
+        }
+        do {
+            let image = try WidgetTools.renderSample(design,captured:frame)
+            board.clearContents()
+            guard board.setData(image,forType:.png) else { throw StudioError("Couldn’t copy the sample.") }
+            error = false
+            message = "Sample image copied."
+        } catch {
+            self.error = true
+            message = error.localizedDescription
+        }
+    }
+
     func updateReply(_ text:String) {
         replyText = text
         message = nil
@@ -82,10 +129,16 @@ import UniformTypeIdentifiers
 
     func previewReply() {
         guard awaitingReply, canPreviewReply else { return }
-        preview(replyText)
+        if editingScript {
+            var draft = design
+            draft.canvas?.script = replyText.components(separatedBy:"\n")
+            do { revise(try Recipe.parse(draft.json)) }
+            catch { self.error = true; message = error.localizedDescription }
+        } else { preview(replyText) }
     }
 
     func pasteDesign(from board:NSPasteboard = .general) {
+        guard !editingCode || replyText.isEmpty else { return }
         guard let text = board.string(forType:.string), !text.isEmpty else {
             message = "Copy the widget code from your chat, then paste it here."
             error = true

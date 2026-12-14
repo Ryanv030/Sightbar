@@ -1,0 +1,48 @@
+{
+  "title": "Link history",
+  "tint": "sky",
+  "readings": [
+    "wifiSignal",
+    "wifiNoise",
+    "wifiSNR"
+  ],
+  "actions": [],
+  "warnBelow": 0,
+  "canvas": {
+    "version": 1,
+    "height": 238,
+    "state": {
+      "gap": 0
+    },
+    "badge": [
+      {"type":"chart","x":6,"y":7,"width":38,"height":20,"source":"wifiSignal","min":-100,"max":-40,"color":"tint","show":["not","@gap"],"stroke":1.5},
+      {"type":"chart","x":6,"y":7,"width":38,"height":20,"source":"wifiNoise","min":-100,"max":-40,"color":"#C8ABFF","show":["not","@gap"],"stroke":1.5},
+      {"type":"chart","x":6,"y":7,"width":38,"height":20,"source":"wifiSNR","min":0,"max":60,"color":"tint","show":"@gap","stroke":1.5},
+      {"type":"text","x":112,"y":17,"text":["if","@gap","$wifiSNR","$wifiSignal"],"size":12,"color":"cream","align":"right","weight":700}
+    ],
+    "panel": [
+      {"type":"rect","x":0,"y":0,"width":320,"height":36,"color":"#373047","radius":10},
+      {"type":"text","x":11,"y":18,"text":["if","@gap","Signal above noise","Last minute"],"size":13,"color":"cream","weight":700},
+      {"type":"text","x":282,"y":18,"text":["if","@gap","$wifiSNR","$wifiSignal"],"size":14,"color":"tint","align":"right","weight":700},
+      {"type":"info","x":290,"y":6,"source":"wifiSignal","show":["not","@gap"]},
+      {"type":"info","x":290,"y":6,"source":"wifiSNR","show":"@gap"},
+      {"type":"path","x":0,"y":0,"points":[43,53,309,53],"stroke":1,"color":"#454157"},
+      {"type":"text","x":34,"y":53,"text":["if","@gap","60","−40"],"size":10,"color":"dim","align":"right","weight":700},
+      {"type":"path","x":0,"y":0,"points":[43,83,309,83],"stroke":1,"color":"#454157"},
+      {"type":"text","x":34,"y":83,"text":["if","@gap","40","−60"],"size":10,"color":"dim","align":"right","weight":700},
+      {"type":"path","x":0,"y":0,"points":[43,113,309,113],"stroke":1,"color":"#454157"},
+      {"type":"text","x":34,"y":113,"text":["if","@gap","20","−80"],"size":10,"color":"dim","align":"right","weight":700},
+      {"type":"path","x":0,"y":0,"points":[43,143,309,143],"stroke":1,"color":"#454157"},
+      {"type":"text","x":34,"y":143,"text":["if","@gap","0","−100"],"size":10,"color":"dim","align":"right","weight":700},
+      {"type":"chart","x":43,"y":53,"width":266,"height":90,"source":"wifiNoise","min":-100,"max":-40,"color":"#C8ABFF","show":["not","@gap"],"stroke":2.5},
+      {"type":"chart","x":43,"y":53,"width":266,"height":90,"source":"wifiSignal","min":-100,"max":-40,"color":"tint","show":["not","@gap"],"stroke":2.5},
+      {"type":"path","x":0,"y":0,"points":[43,105.5,309,105.5],"stroke":1.5,"color":"#FCD28B","show":"@gap"},
+      {"type":"chart","x":43,"y":53,"width":266,"height":90,"source":"wifiSNR","min":0,"max":60,"color":"tint","show":"@gap","stroke":2.5},
+      {"type":"text","x":43,"y":157,"text":"60s ago","size":10,"color":"dim"},
+      {"type":"text","x":310,"y":157,"text":"Now","size":10,"color":"dim","align":"right","weight":700},
+      {"type":"text","x":5,"y":185,"text":["if","@gap","Gap in dB",["cat","Signal  ","$wifiSignal"]],"size":12,"color":"tint","weight":700},
+      {"type":"text","x":310,"y":185,"text":["if","@gap","25 dB call target",["cat","Noise  ","$wifiNoise"]],"size":12,"color":["if","@gap","#FCD28B","#C8ABFF"],"align":"right","weight":700},
+      {"type":"button","x":0,"y":207,"width":320,"height":30,"text":["if","@gap","Show signal and noise","Show gap and call target"],"set":"gap","value":["not","@gap"]}
+    ]
+  }
+}

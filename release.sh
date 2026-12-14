@@ -2,7 +2,7 @@
 # Run on the release Mac. Signing keys and the notary profile stay in Keychain.
 set -euo pipefail
 cd "$(dirname "$0")"
-version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+version=$(bash Runtime/version.sh Info.plist)
 work=${RELEASE_DIR:-.build/release-$version}
 app="$work/Sightbar.app"
 archive="Sightbar-$version-macOS-arm64.zip"
@@ -10,9 +10,8 @@ profile=${NOTARY_PROFILE:-Sightbar}
 
 verify() {
   codesign --verify --deep --strict --verbose=2 "$1"
-  codesign -dv --verbose=3 "$1" 2>&1 | grep '^Authority=Developer ID Application:'
   cmp Info.plist "$1/Contents/Info.plist"
-  lipo -verify_arch arm64 "$1/Contents/MacOS/Sightbar"
+  bash Runtime/verify.sh "$1" release
 }
 
 case ${1:-} in
@@ -45,6 +44,7 @@ case ${1:-} in
     xcrun stapler validate "$unpacked/Sightbar.app"
     spctl --assess --type execute -vv "$unpacked/Sightbar.app"
     syspolicy_check distribution "$unpacked/Sightbar.app"
+    bash Runtime/smoke.sh "$unpacked/Sightbar.app"
     (cd "$work" && shasum -a 256 "$archive" > "$archive.sha256" && shasum -a 256 -c "$archive.sha256")
     echo "Verified $work/$archive"
     ;;

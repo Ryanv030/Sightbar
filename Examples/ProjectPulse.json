@@ -1,0 +1,38 @@
+{
+  "title": "Test run",
+  "tint": "sky",
+  "symbol": "hammer.fill",
+  "readings": [
+    "feed"
+  ],
+  "actions": [
+    "openApp"
+  ],
+  "warnBelow": 0,
+  "canvas": {
+    "version": 1,
+    "height": 190,
+    "fields": {
+      "project": "Example project",
+      "passed": 34,
+      "failed": 2,
+      "total": 40
+    },
+    "state": {
+      "details": 0
+    },
+    "badge": [
+      {"type":"symbol","x":8,"y":17,"name":"hammer.fill","size":13,"color":["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],["if",[">","$feed.failed",0],"#FF9797","tint"],"dim"]},
+      {"type":"text","x":108,"y":17,"text":["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],["cat","$feed.passed"," / ","$feed.total"],"Waiting"],"size":13,"color":["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],["if",[">","$feed.failed",0],"#FF9797","tint"],"dim"],"align":"right","weight":700}
+    ],
+    "panel": [
+      {"type":"rect","x":0,"y":0,"width":320,"height":146,"color":"#36314A","radius":15,"gradient":"#1D1B2C"},
+      {"type":"text","x":15,"y":22,"text":["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],"$feed.project","Test results"],"size":14,"color":"cream","weight":700,"width":280},
+      {"type":"text","x":15,"y":67,"text":["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],["if","@details",["cat","$feed.failed"," failed"],["cat","$feed.passed"," passed"]],"Waiting for your app"],"size":24,"color":["if","@details",["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],["if",[">","$feed.failed",0],"#FF9797","tint"],"dim"],"tint"],"weight":700,"width":290},
+      {"type":"rect","x":15,"y":100,"width":290,"height":6,"color":"#4A4356","radius":3},
+      {"type":"rect","x":15,"y":100,"width":["*",290,["clamp",["/","$feed.passed","$feed.total"],0,1]],"height":6,"color":"tint","radius":3,"show":["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]]},
+      {"type":"text","x":15,"y":126,"text":["if",["and",["if",["has","$feed.total"],[">","$feed.total",0],0],["and",["has","$feed.passed"],["has","$feed.failed"]]],["cat","$feed.total"," tests   ·   ",["-",["-","$feed.total","$feed.passed"],"$feed.failed"]," pending"],"Use Copy path to connect a local source"],"size":12,"color":"dim","width":285},
+      {"type":"button","x":0,"y":157,"width":320,"height":30,"text":["if","@details","Show passes","Show failures"],"set":"details","value":["not","@details"]}
+    ]
+  }
+}

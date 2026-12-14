@@ -6,13 +6,17 @@ struct StudioView:View {
     let meters:Instruments
     let close:() -> Void
     let open:(Widget) -> Void
+    @StateObject private var samples = CanvasSession()
+    @State private var approvedPreview:WidgetCanvas?
+    @State private var previewHeight:CGFloat = 302
     @FocusState private var naming:Bool
     @FocusState private var enteringReply:Bool
     private var design:Recipe { model.design }
     private var pinned:Bool { model.editing.map { library.pinned.contains(.custom($0)) } ?? false }
 
     private var heading:String {
-        if model.awaitingReply { return "Paste widget code" }
+        if model.editingScript { return "Edit JavaScript" }
+        if model.awaitingReply { return model.editingCode ? "Edit widget code" : "Paste widget code" }
         if model.template != nil { return model.editing == nil ? "Set up widget" : "Widget settings" }
         return model.designing ? "Customize widget" : "Build a custom widget"
     }
@@ -25,9 +29,11 @@ struct StudioView:View {
                 Text(heading)
                     .font(.system(size:18,weight:.bold,design:.rounded)).foregroundStyle(Color.cream)
                 Spacer()
-                if model.awaitingReply {
+                if model.editingScript {
+                    Text("DRAWING SCRIPT").font(.caption.bold()).tracking(1).foregroundStyle(Color.dim)
+                } else if model.awaitingReply {
                     Button { model.copyForAgent(); enteringReply = true } label: {
-                        Label("Copy again",systemImage:"doc.on.doc")
+                        Label(model.editingCode ? "Copy prompt" : "Copy again",systemImage:"doc.on.doc")
                     }.help("Copy the prompt again without changing the text below")
                 } else if model.template != nil {
                     if model.editing == nil {
@@ -56,11 +62,12 @@ struct StudioView:View {
         }.panelNavigation().font(.system(size:12,weight:.medium))
             .foregroundStyle(Color.cream).padding(18).frame(width:612)
             .modifier(Rail()).preferredColorScheme(.dark)
+            .onChange(of:design.canvas?.programIdentity) { approvedPreview = nil; samples.reset() }
     }
 
     private var welcome:some View {
         VStack(alignment:.leading,spacing:9) {
-            Text("Mix live readings and actions, then choose your own icon and color.")
+            Text("Build your own mini app with live data, custom graphics and interactive controls.")
                 .font(.system(size:13,weight:.medium)).fixedSize(horizontal:false,vertical:true)
             VStack(alignment:.leading,spacing:9) {
                 Label("Design it with your assistant",systemImage:"bubble.left.and.bubble.right.fill")
@@ -85,6 +92,24 @@ struct StudioView:View {
                 Text("Mac widgets").font(.system(size:14,weight:.bold,design:.rounded))
                 Text("Sample values").font(.caption).foregroundStyle(Color.dim)
                 Spacer()
+                if !StudioModel.canvases.isEmpty {
+                    Menu {
+                        ForEach(StudioModel.canvases.filter { $0.canvas?.scripted != true },id:\.title) { sample in
+                            Button { model.start(design:sample) } label: { Label(sample.title,systemImage:sample.icon) }
+                        }
+                        Divider()
+                        Section("JavaScript") {
+                            ForEach(StudioModel.canvases.filter { $0.canvas?.scripted == true },id:\.title) { sample in
+                                Button { model.start(design:sample) } label: { Label(sample.title,systemImage:sample.icon) }
+                            }
+                            Button { model.start(design:.scriptStarter); model.editScript() } label: {
+                                Label("New script",systemImage:"plus")
+                            }
+                        }
+                    } label: { Label("Mini apps",systemImage:"square.on.square") }
+                        .panelMenu().menuStyle(.borderlessButton).fixedSize().foregroundStyle(Color.lime)
+                        .help("Try interactive designs and customize them with your assistant")
+                }
                 Menu {
                     ForEach(Recipe.moreTemplates,id:\.title) { sample in
                         Button { model.start(design:sample) } label: { Label(sample.title,systemImage:sample.icon) }
@@ -100,7 +125,7 @@ struct StudioView:View {
     private var copyPrompt:some View {
         Button { naming = false; model.copyForAgent() } label: {
             HStack(spacing:6) {
-                Label("Copy prompt",systemImage:"doc.on.doc")
+                Label(model.designing && design.valid ? "Copy prompt to refine" : "Copy prompt",systemImage:"doc.on.doc")
                 if !model.designing { Text("⌘C").opacity(0.7).fontWeight(.medium).padding(.leading,5) }
             }.font(.system(size:13,weight:.bold,design:.rounded))
                 .frame(maxWidth:.infinity).frame(height:35)
@@ -110,13 +135,13 @@ struct StudioView:View {
 
     private var reply:some View {
         VStack(alignment:.leading,spacing:13) {
-            Label("Prompt copied",systemImage:"checkmark.circle.fill")
+            Label(model.editingScript ? "JavaScript · One frame" : model.editingCode ? "Portable JSON" : "Prompt copied",systemImage:model.editingCode ? "chevron.left.forwardslash.chevron.right" : "checkmark.circle.fill")
                 .foregroundStyle(Color.lime).font(.system(size:14,weight:.bold,design:.rounded))
-            Text("Send the prompt to your assistant. Once you’ve picked a widget, copy the code from its reply and paste it below.")
+            Text(model.editingScript ? "Edit the drawing function body here. Preview updates the draft. Choose Run sample to execute it with sample data." : model.editingCode ? "Edit the design or replace it with an assistant’s reply. Preview to check it before saving. Back discards these edits." : "Send the prompt to your assistant. Once you’ve picked a widget, copy the code from its reply and paste it below.")
                 .font(.system(size:13)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
             TextEditor(text:Binding(get:{ model.replyText },set:model.updateReply))
                 .font(.system(size:12,design:.monospaced)).scrollContentBackground(.hidden)
-                .autocorrectionDisabled().accessibilityLabel("Widget code from your assistant")
+                .autocorrectionDisabled().accessibilityLabel(model.editingScript ? "JavaScript source" : "Widget code from your assistant")
                 .overlay(alignment:.topLeading) {
                     if model.replyText.isEmpty {
                         Text("Paste widget code here (⌘V)").padding(.leading,5)
@@ -145,6 +170,11 @@ struct StudioView:View {
             HStack(spacing:14) {
                 Button { model.cancelReply() } label: { Label("Back",systemImage:"chevron.left") }
                     .foregroundStyle(Color.violet)
+                if !model.editingCode && model.designing && design.valid && (design.canvas?.scripted != true || (approvedPreview == design.canvas?.programIdentity && samples.player.frame != nil)) {
+                    Button { model.copySample(samples.player.frame) } label: {
+                        Label("Copy sample",systemImage:"photo.on.rectangle")
+                    }.foregroundStyle(Color.violet).help("After pasting the prompt in chat, copy a sample image to share with it.")
+                }
                 if !model.replyText.isEmpty {
                     Button("Clear") { model.updateReply(""); enteringReply = true }.foregroundStyle(Color.violet)
                 }
@@ -172,7 +202,9 @@ struct StudioView:View {
         VStack(spacing:11) {
             HStack(alignment:.top,spacing:16) {
                 VStack(alignment:.leading,spacing:11) {
-                    if let template = model.template {
+                    if design.canvas != nil {
+                        canvasSettings
+                    } else if let template = model.template {
                         templateSettings(template)
                     } else {
                         Text("DESIGN").font(.system(size:10,weight:.bold)).tracking(1.1).foregroundStyle(Color.dim)
@@ -206,6 +238,43 @@ struct StudioView:View {
                 }.disabled(!design.valid)
             }
         }
+    }
+
+    @ViewBuilder private var canvasSettings:some View {
+        Label(design.canvas?.scripted == true ? "JavaScript widget" : "Interactive widget",systemImage:design.canvas?.scripted == true ? "chevron.left.forwardslash.chevron.right" : "square.on.square")
+            .font(.system(size:14,weight:.bold,design:.rounded)).foregroundStyle(Color.lime)
+        HStack { appearanceIcon; nameField }
+        HStack { Text("Accent").foregroundStyle(Color.dim); tintButtons }
+        Text(design.requests.filter { $0.key != Recipe.runScript }.map(\.label).joined(separator:" · "))
+            .font(.system(size:12)).foregroundStyle(Color.dim).lineLimit(4)
+        HStack(spacing:16) {
+            if design.canvas?.scripted == true {
+                Button { naming = false; model.editScript() } label: { Label("Edit script",systemImage:"chevron.left.forwardslash.chevron.right") }
+                    .disabled(!design.valid).help(design.valid ? "Edit the drawing function" : "Name the widget before editing its script")
+            }
+            Button { naming = false; model.editCode() } label: {
+                Label(design.canvas?.scripted == true ? "Edit JSON" : "Edit widget code",systemImage:"curlybraces")
+            }
+        }.foregroundStyle(Color.violet)
+        if let program = design.canvas,program.scripted {
+            HStack {
+                Menu {
+                    ForEach([0,1,5,10,15,20,24,30],id:\.self) { fps in
+                        Button(fps == 0 ? "On change" : "\(fps) fps") { model.design.canvas?.fps = fps }
+                    }
+                } label: {
+                    Text((program.fps ?? 0) == 0 ? "On change" : "\(program.fps ?? 0) fps")
+                }.panelMenu().menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+                if approvedPreview == program.programIdentity {
+                    Button("Stop sample") { approvedPreview = nil; samples.reset() }
+                }
+            }.foregroundStyle(Color.violet)
+        }
+        Spacer(minLength:0)
+        copyPrompt
+        status(defaultText:design.valid ? (design.canvas?.scripted == true ? "To run it on the bar, check Run JavaScript when saving. Only run designs you trust." : "Try the preview or ask your assistant to remix the design. Live readings start after approval.") : "Name the widget to save it.")
+            .frame(height:39,alignment:.topLeading)
     }
 
     private var setupHint:String {
@@ -388,13 +457,46 @@ struct StudioView:View {
                 Spacer()
                 Image(systemName:"sunglasses.fill").foregroundStyle(Color.lime)
             }
-            if design.readings.isEmpty {
+            if let canvas = design.canvas,canvas.scripted,approvedPreview != canvas.programIdentity {
+                Spacer()
+                Image(systemName:"shield.lefthalf.filled").font(.system(size:27)).foregroundStyle(Color.violet)
+                Text("This design uses JavaScript").font(.system(size:14,weight:.bold,design:.rounded))
+                Text("Run it in the drawing sandbox with sample data. Live access and saving data need separate approval.")
+                    .font(.system(size:12)).foregroundStyle(Color.dim).multilineTextAlignment(.center)
+                    .fixedSize(horizontal:false,vertical:true)
+                Button { approvedPreview = canvas.programIdentity } label: {
+                    Label("Run sample",systemImage:"play.fill")
+                        .fontWeight(.bold).padding(.horizontal,19).frame(height:32)
+                        .foregroundStyle(Color.ink).background(Color.lime,in:Capsule())
+                }.padding(.top,5)
+                Spacer()
+            } else if design.readings.isEmpty && design.canvas?.scripted != true {
                 Spacer()
                 Image(systemName:"square.grid.2x2").font(.system(size:30)).foregroundStyle(Color.violet)
                 Text("What should the bar show?").fontWeight(.bold)
                 Text("Pick a reading to preview your custom badge and panel.")
                     .foregroundStyle(Color.dim).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 Spacer()
+            } else if design.canvas != nil {
+                RecipeContent(design,badge:true,meters:meters,library:library,preview:true,sampleSession:samples)
+                    .frame(width:118,height:35)
+                    .background {
+                        if design.canvas?.backdrop == true {
+                            ScriptBackdrop(player:samples.player,tint:design.tint.color).frame(width:244,height:35).modifier(Rail())
+                        } else { Color.clear.modifier(Rail()) }
+                    }
+                let height = CGFloat(design.canvas?.height ?? 0) + (design.actions.isEmpty ? 48 : 90)
+                let zoom = min(0.735,210/height)
+                ScrollView {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(design.title.isEmpty ? "Untitled widget" : design.title)
+                            .font(.system(size:14,weight:.bold,design:.rounded)).lineLimit(1)
+                        RecipeContent(design,meters:meters,library:library,preview:true,sampleSession:samples)
+                    }.frame(width:320,alignment:.leading).padding(10).modifier(Rail())
+                        .onGeometryChange(for:CGFloat.self,of:{ $0.size.height }) { previewHeight = $0 }
+                        .scaleEffect(zoom,anchor:.top)
+                        .frame(width:250,height:ceil(previewHeight*zoom),alignment:.top)
+                }.scrollBounceBehavior(.basedOnSize)
             } else {
                 RecipeContent(design,badge:true,meters:meters,library:library,preview:true).frame(width:118,height:35).modifier(Rail())
                 VStack(alignment:.leading,spacing:8) {
@@ -449,7 +551,7 @@ struct CustomPanel:View {
             if let design = library.design(id) {
                 content(design)
             } else {
-                Label("Paused. Choose Access to enable readings.",systemImage:"lock.fill").foregroundStyle(Color.dim)
+                Label(original.canvas?.scripted == true ? "Paused. Choose Access and enable Run." : "Paused. Choose Access to enable readings.",systemImage:"lock.fill").foregroundStyle(Color.dim)
             }
             Divider()
             footer
@@ -482,10 +584,10 @@ struct CustomPanel:View {
         if design.usesBluetooth && !library.bluetooth.gate.enabled {
             Button("Enable Bluetooth in Integrations") { open(.integrations) }.foregroundStyle(Color.violet)
         }
-        if design.usesNetwork {
+        if design.usesNetwork && design.canvas == nil {
             NetworkSummary(meter:library.network,design:design)
         }
-        if design.readings.contains(.codex) || design.readings.contains(.reset) {
+        if design.canvas == nil && (design.readings.contains(.codex) || design.readings.contains(.reset)) {
             Text("Codex window • " + (library.tokens.totals?.limits.filter { $0.provider == "openai" }.min(by:{ $0.end < $1.end })?.label ?? "Unavailable") + " in Token Meter. A dot marks a stale reading.")
                 .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
         }

@@ -28,7 +28,8 @@ enum Widget: Hashable, Identifiable {
     nonisolated static let fanApp = "com.crystalidea.macsfancontrol"
     let controls = FanControls()
     @Published private(set) var history: [[Int?]] = []
-    @Published private(set) var sound = Sound.read()
+    @Published private(set) var sound:Sound
+    init(sound:Sound = .read()) { self.sound = sound }
     @Published var soundError = false
     @Published var selected = UserDefaults.standard.integer(forKey:"selectedFan") {
         didSet { UserDefaults.standard.set(selected,forKey:"selectedFan") }

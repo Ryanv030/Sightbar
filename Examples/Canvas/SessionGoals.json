@@ -1,0 +1,38 @@
+{
+  "title": "Session goals",
+  "tint": "peach",
+  "readings": [
+    "clock"
+  ],
+  "actions": [
+    "openApp"
+  ],
+  "warnBelow": 0,
+  "symbol": "star.fill",
+  "canvas": {
+    "version": 1,
+    "height": 218,
+    "state": {
+      "done": 0,
+      "goal": 5
+    },
+    "badge": [
+      {"type":"arc","x":22,"y":17,"radius":10,"start":0,"end":360,"stroke":3,"color":"#4E4659"},
+      {"type":"arc","x":22,"y":17,"radius":10,"start":-90,"end":["+",-90,["*",360,["min",1,["/","@done","@goal"]]]],"stroke":3,"color":"tint"},
+      {"type":"text","x":75,"y":17,"text":["if",[">=","@done","@goal"],"Done",["cat","@done"," / ","@goal"]],"size":14,"color":"cream","align":"center","weight":700}
+    ],
+    "panel": [
+      {"type":"rect","x":0,"y":0,"width":320,"height":108,"color":"#393147","radius":14,"gradient":"#262130"},
+      {"type":"text","x":15,"y":22,"text":"THIS SESSION","size":11,"color":"dim","weight":700},
+      {"type":"text","x":305,"y":22,"text":"$clock","size":12,"color":"dim","align":"right","weight":700},
+      {"type":"text","x":15,"y":57,"text":["if",[">=","@done","@goal"],"Goal reached",["cat","@done"," of ","@goal"," done"]],"size":24,"color":"cream","weight":700},
+      {"type":"rect","x":15,"y":86,"width":290,"height":6,"color":"#52495E","radius":3},
+      {"type":"rect","x":15,"y":86,"width":["*",290,["min",1,["/","@done","@goal"]]],"height":6,"color":"tint","radius":3},
+      {"type":"button","x":0,"y":119,"width":114,"height":30,"text":"Undo","set":"done","value":["max",0,["-","@done",1]],"color":"cream","background":"#393340"},
+      {"type":"button","x":122,"y":119,"width":198,"height":30,"text":["if",[">=","@done","@goal"],"Start over","Complete one"],"set":"done","value":["if",[">=","@done","@goal"],0,["min",99,["+","@done",1]]],"color":"ink","background":"tint"},
+      {"type":"text","x":8,"y":187,"text":["cat","Target   ","@goal"],"size":14,"color":"cream","weight":700},
+      {"type":"button","x":173,"y":172,"width":68,"height":30,"text":"−","set":"goal","value":["max",1,["-","@goal",1]],"size":19},
+      {"type":"button","x":249,"y":172,"width":68,"height":30,"text":"+","set":"goal","value":["min",99,["+","@goal",1]],"size":19}
+    ]
+  }
+}

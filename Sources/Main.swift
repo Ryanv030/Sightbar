@@ -95,7 +95,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
         registerShortcut()
         if CommandLine.arguments.contains("--diagnostics") {
-            print("Sightbar",Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") ?? "",Bundle.main.bundlePath)
+            print("Sightbar",ReleaseVersion.installed(),Bundle.main.bundlePath)
             print("Hotkeys",shortcuts.keys.sorted(),keys.label(.bar),library.focus.shortcut,library.bluetooth.shortcut,library.tower.shortcut)
             print("Accessibility",AXIsProcessTrusted(),"Widgets",library.all.count)
             if CommandLine.arguments.contains("--check-menu-access") {
@@ -435,6 +435,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         closeWidget()
         bubble?.orderOut(nil)
         shelf?.orderOut(nil)
+        library.barVisible = false
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -470,6 +471,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     }
 
     private func openShelf(at click: NSPoint? = nil, resume:Bool = false) {
+        library.barVisible = true
         let returnToReply = resume && resumeStudio && studio.awaitingReply
         resumeStudio = false
         if !shelf.isVisible {
@@ -882,7 +884,7 @@ private final class Host: NSObject, NSApplicationDelegate {
         }
         action("Customize Sightbar…",#selector(editWidgets))
         action("Custom Widget Studio…",#selector(openStudio))
-        if studio.awaitingReply { action("Paste widget into Studio…",#selector(pasteWidget)) }
+        if studio.acceptsWidgetPaste { action("Paste widget into Studio…",#selector(pasteWidget)) }
         action("Integrations…",#selector(openIntegrations))
         action("Agent Control Tower" + (shortcuts[6] == nil ? "" : "  " + library.tower.shortcut),#selector(openTower))
         action("Bluetooth" + (shortcuts[5] == nil ? "" : "  " + library.bluetooth.shortcut),#selector(openBluetooth))
@@ -917,6 +919,7 @@ private final class Host: NSObject, NSApplicationDelegate {
     @objc private func openIntegrations() { openShelf(); showWidget(.integrations) }
     @objc private func openStudio() { openShelf(); showWidget(.studio) }
     @objc private func pasteWidget() {
+        guard studio.acceptsWidgetPaste else { return }
         studio.pasteDesign()
         openStudio()
     }
@@ -965,6 +968,12 @@ private final class Host: NSObject, NSApplicationDelegate {
 @main
 struct Sightbar {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == "--version" {
+            let version = ReleaseVersion.installed()
+            guard !version.isEmpty else { exit(1) }
+            print(version)
+            return
+        }
         do {
             if let output = try WidgetTools.run(Array(CommandLine.arguments.dropFirst())) {
                 print(output)

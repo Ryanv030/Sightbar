@@ -1,0 +1,54 @@
+{
+  "title": "Agent orbit",
+  "tint": "lime",
+  "symbol": "moon.fill",
+  "readings": [
+    "working",
+    "attention",
+    "done"
+  ],
+  "actions": [
+    "tower"
+  ],
+  "warnBelow": 0,
+  "canvas": {
+    "version": 1,
+    "height": 218,
+    "state": {
+      "focus": 0
+    },
+    "badge": [
+      {"type":"ellipse","x":7,"y":13,"width":8,"height":8,"color":"tint","opacity":["if","@focus",0.15,1]},
+      {"type":"text","x":32,"y":17,"text":"$working","size":14,"color":"tint","align":"right","weight":700,"width":16,"opacity":["if","@focus",0.15,1]},
+      {"type":"ellipse","x":44,"y":13,"width":8,"height":8,"color":"#FFB47A","opacity":1},
+      {"type":"text","x":69,"y":17,"text":"$attention","size":14,"color":"#FFB47A","align":"right","weight":700,"width":16,"opacity":1},
+      {"type":"ellipse","x":81,"y":13,"width":8,"height":8,"color":"#B69DFF","opacity":["if","@focus",0.15,1]},
+      {"type":"text","x":106,"y":17,"text":"$done","size":14,"color":"#B69DFF","align":"right","weight":700,"width":16,"opacity":["if","@focus",0.15,1]}
+    ],
+    "panel": [
+      {"type":"rect","x":0,"y":0,"width":320,"height":177,"color":"#18182E","radius":15,"gradient":"#302446"},
+      {"type":"ellipse","x":["%",["*","$i",37],311],"y":["%",["*","$i",53],171],"width":1.4,"height":1.4,"color":"#EDE2FF","opacity":0.32,"repeat":54},
+      {"type":"ellipse","x":56,"y":58,"width":62,"height":62,"color":"tint","opacity":0.045},
+      {"type":"ellipse","x":68,"y":70,"width":38,"height":38,"color":"tint","opacity":0.11},
+      {"type":"path","x":87,"y":89,"points":[0,-13,3,-4,13,0,3,3,0,13,-3,3,-13,0,-3,-4],"color":"tint"},
+      {"type":"text","x":185,"y":25,"text":["if","@focus","REVIEW","THREADS"],"size":11,"color":"dim","weight":700},
+      {"type":"arc","x":87,"y":89,"radius":32,"start":0,"end":360,"stroke":1,"color":"tint","opacity":0.3},
+      {"type":"ellipse","x":["+",82.5,["*",32,["cos",["+",["+",0,["*","$t",0.4]],["*","$i",["/",6.283185,["max",1,["min",8,"$working"]]]]]]]],"y":["+",84.5,["*",32,["sin",["+",["+",0,["*","$t",0.4]],["*","$i",["/",6.283185,["max",1,["min",8,"$working"]]]]]]]],"width":9,"height":9,"color":"tint","opacity":["if","@focus",0.15,1],"repeat":8,"show":["<","$i","$working"]},
+      {"type":"ellipse","x":185,"y":53.5,"width":7,"height":7,"color":"tint","opacity":["if","@focus",0.15,1]},
+      {"type":"text","x":199,"y":57,"text":"Working","size":12,"color":"cream","opacity":["if","@focus",0.15,1]},
+      {"type":"text","x":304,"y":57,"text":"$working","size":17,"color":"tint","align":"right","weight":700,"opacity":["if","@focus",0.15,1],"width":30},
+      {"type":"arc","x":87,"y":89,"radius":50,"start":0,"end":360,"stroke":1,"color":"#FFB47A","opacity":0.3},
+      {"type":"ellipse","x":["+",82.5,["*",50,["cos",["+",["+",1.7,["*","$t",-0.31]],["*","$i",["/",6.283185,["max",1,["min",8,"$attention"]]]]]]]],"y":["+",84.5,["*",50,["sin",["+",["+",1.7,["*","$t",-0.31]],["*","$i",["/",6.283185,["max",1,["min",8,"$attention"]]]]]]]],"width":9,"height":9,"color":"#FFB47A","opacity":1,"repeat":8,"show":["<","$i","$attention"]},
+      {"type":"ellipse","x":185,"y":85.5,"width":7,"height":7,"color":"#FFB47A","opacity":1},
+      {"type":"text","x":199,"y":89,"text":"Needs you","size":12,"color":"cream","opacity":1},
+      {"type":"text","x":304,"y":89,"text":"$attention","size":17,"color":"#FFB47A","align":"right","weight":700,"opacity":1,"width":30},
+      {"type":"arc","x":87,"y":89,"radius":68,"start":0,"end":360,"stroke":1,"color":"#B69DFF","opacity":0.3},
+      {"type":"ellipse","x":["+",82.5,["*",68,["cos",["+",["+",3.4,["*","$t",0.15]],["*","$i",["/",6.283185,["max",1,["min",8,"$done"]]]]]]]],"y":["+",84.5,["*",68,["sin",["+",["+",3.4,["*","$t",0.15]],["*","$i",["/",6.283185,["max",1,["min",8,"$done"]]]]]]]],"width":9,"height":9,"color":"#B69DFF","opacity":["if","@focus",0.15,1],"repeat":8,"show":["<","$i","$done"]},
+      {"type":"ellipse","x":185,"y":117.5,"width":7,"height":7,"color":"#B69DFF","opacity":["if","@focus",0.15,1]},
+      {"type":"text","x":199,"y":121,"text":"Done","size":12,"color":"cream","opacity":["if","@focus",0.15,1]},
+      {"type":"text","x":304,"y":121,"text":"$done","size":17,"color":"#B69DFF","align":"right","weight":700,"opacity":["if","@focus",0.15,1],"width":30},
+      {"type":"text","x":185,"y":155,"text":"Up to 8 per ring","size":10,"color":"dim"},
+      {"type":"button","x":0,"y":186,"width":320,"height":30,"text":["if","@focus","Show all threads","Highlight requests"],"set":"focus","value":["not","@focus"]}
+    ]
+  }
+}

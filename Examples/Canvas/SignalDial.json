@@ -1,0 +1,44 @@
+{
+  "title": "Signal dial",
+  "tint": "lime",
+  "readings": [
+    "wifiSNR",
+    "wifiSignal",
+    "wifiNoise"
+  ],
+  "actions": [],
+  "warnBelow": 0,
+  "canvas": {
+    "version": 1,
+    "height": 235,
+    "state": {
+      "signal": 0
+    },
+    "badge": [
+      {"type":"arc","x":24,"y":20,"radius":13,"start":180,"end":360,"stroke":3,"color":"#48455A"},
+      {"type":"arc","x":24,"y":20,"radius":13,"start":180,"end":["+",180,["*",3.6,["clamp",["if","@signal",["+","$wifiSignal",90],"$wifiSNR"],0,50]]],"stroke":3,"color":["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["if",["if","@signal",[">=","$wifiSignal",-67],[">=","$wifiSNR",25]],"tint",["if",["if","@signal",[">=","$wifiSignal",-74],[">=","$wifiSNR",20]],"#FFD16B","#FF958D"]],"dim"],"show":["has",["if","@signal","$wifiSignal","$wifiSNR"]]},
+      {"type":"text","x":105,"y":16,"text":["if","@signal","$wifiSignal","$wifiSNR"],"size":14,"color":["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["if",["if","@signal",[">=","$wifiSignal",-67],[">=","$wifiSNR",25]],"tint",["if",["if","@signal",[">=","$wifiSignal",-74],[">=","$wifiSNR",20]],"#FFD16B","#FF958D"]],"dim"],"align":"right","weight":700},
+      {"type":"rect","x":13,"y":25,"width":22,"height":2,"color":"dim","radius":1}
+    ],
+    "panel": [
+      {"type":"rect","x":0,"y":0,"width":320,"height":150,"color":"#2A263E","radius":15,"gradient":"#191724"},
+      {"type":"arc","x":160,"y":114,"radius":93,"start":178,"end":362,"stroke":1,"color":"#494059"},
+      {"type":"arc","x":160,"y":114,"radius":86,"start":["+",180,["*",3.6,"$i"]],"end":["+",181,["*",3.6,"$i"]],"stroke":6,"color":["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["if",["<=","$i",["clamp",["if","@signal",["+","$wifiSignal",90],"$wifiSNR"],0,50]],["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["if",["if","@signal",[">=","$wifiSignal",-67],[">=","$wifiSNR",25]],"tint",["if",["if","@signal",[">=","$wifiSignal",-74],[">=","$wifiSNR",20]],"#FFD16B","#FF958D"]],"dim"],"#464157"],"#464157"],"repeat":51},
+      {"type":"text","x":160,"y":78,"text":["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["num",["if","@signal","$wifiSignal","$wifiSNR"]],"—"],"size":39,"color":"cream","align":"center","weight":700},
+      {"type":"text","x":160,"y":108,"text":["if","@signal","Signal  ·  dBm","Above noise  ·  dB"],"size":12,"color":"dim","align":"center","weight":700},
+      {"type":"text","x":64,"y":131,"text":["if","@signal","−90","0"],"size":10,"color":"dim","align":"center","weight":700},
+      {"type":"text","x":256,"y":131,"text":["if","@signal","−40","50+"],"size":10,"color":"dim","align":"center","weight":700},
+      {"type":"text","x":160,"y":132,"text":["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["if",["if","@signal",[">=","$wifiSignal",-67],[">=","$wifiSNR",25]],["if","@signal","Strong signal","Good gap for calls"],["if",["if","@signal",[">=","$wifiSignal",-74],[">=","$wifiSNR",20]],["if","@signal","Fair signal","OK for browsing"],["if","@signal","Weak signal","Calls may cut out"]]],"Waiting for Wi-Fi"],"size":13,"color":["if",["has",["if","@signal","$wifiSignal","$wifiSNR"]],["if",["if","@signal",[">=","$wifiSignal",-67],[">=","$wifiSNR",25]],"tint",["if",["if","@signal",[">=","$wifiSignal",-74],[">=","$wifiSNR",20]],"#FFD16B","#FF958D"]],"dim"],"align":"center","weight":700},
+      {"type":"info","x":287,"y":7,"source":"wifiSNR","show":["not","@signal"]},
+      {"type":"info","x":287,"y":7,"source":"wifiSignal","show":"@signal"},
+      {"type":"text","x":8,"y":176,"text":"Signal","size":12,"color":"dim"},
+      {"type":"text","x":148,"y":176,"text":"$wifiSignal","size":13,"color":"cream","align":"right","weight":700},
+      {"type":"path","x":0,"y":0,"points":[160,167,160,185],"stroke":1,"color":"#4C4759"},
+      {"type":"text","x":174,"y":176,"text":"Noise","size":12,"color":"dim"},
+      {"type":"text","x":286,"y":176,"text":"$wifiNoise","size":13,"color":"cream","align":"right","weight":700},
+      {"type":"info","x":293,"y":164,"source":"wifiNoise"},
+      {"type":"button","x":0,"y":204,"width":156,"height":30,"text":"Signal above noise","set":"signal","value":0,"color":["if","@signal","dim","ink"],"background":["if","@signal","#343043","tint"]},
+      {"type":"button","x":164,"y":204,"width":156,"height":30,"text":"Signal strength","set":"signal","value":1,"color":["if","@signal","ink","dim"],"background":["if","@signal","tint","#343043"]}
+    ]
+  }
+}

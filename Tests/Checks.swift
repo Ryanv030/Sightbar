@@ -108,12 +108,35 @@ import Carbon.HIToolbox
         precondition(Recipe.Reading.wifiSignal.explanation(value:"Off")?.contains("off") == true)
         precondition(Recipe.Reading.wifiSignal.explanation(value:"No link")?.contains("Join") == true)
         precondition(Recipe.Reading.whisper.explanation(value:"private") == nil)
+        for metric in Recipe.wifi.readings {
+            let unavailable = ReadingValue(wifi:nil,reading:metric)
+            precondition(metric.tooltip(for:unavailable) == metric.explanation(value:"—"))
+            if metric == .wifiRate {
+                precondition(metric.wifiGuide.isEmpty && metric.tooltip(for:metric.sample)?.contains("866") == true)
+                continue
+            }
+            for n in -127...127 {
+                precondition(metric.wifiGuide.filter { $0.range.contains(n) }.count == 1)
+            }
+        }
+        func checkRange(_ metric:Recipe.Reading,_ signal:Int,_ noise:Int,_ label:String) {
+            let link = WiFiLink(powered:true,rssi:signal,noise:noise)
+            let value = ReadingValue(wifi:link,reading:metric)
+            let lines = metric.tooltip(for:value)?.split(separator:"\n").filter { $0.hasPrefix("✓ ") } ?? []
+            precondition(lines.count == 1 && lines[0].hasPrefix("✓ " + label + " · "))
+        }
+        for (noise,label) in [(-90,"Quiet"),(-89,"Moderate"),(-81,"Moderate"),(-80,"Noisy")] {
+            checkRange(.wifiNoise,-60,noise,label)
+        }
+        for (gap,label) in [(25,"Good for calls"),(24,"OK for browsing"),(20,"OK for browsing"),(19,"May cut out")] {
+            checkRange(.wifiSNR,-90 + gap,-90,label)
+        }
         var selection:Recipe.Reading?
         var closed = false
         let binding = Binding<Recipe.Reading?>(get:{ selection },set:{ selection = $0 })
         let panel = VStack {
             ForEach(Recipe.wifi.readings,id:\.self) { metric in
-                ReadingInfoButton(metric:metric,selection:binding,text:metric.explanation(value:metric.sample.text)!)
+                ReadingInfoButton(metric:metric,selection:binding,text:metric.tooltip(for:metric.sample)!)
             }
         }.widgetCard(dismissInfo:{
             guard selection != nil else { return false }
@@ -260,9 +283,24 @@ import Carbon.HIToolbox
         let same = try PublicRelease.latest(data,installed:"0.12.10",includeBetas:false)
         let newer = try PublicRelease.latest(data,installed:"0.13.0",includeBetas:true)
         precondition(stable == "v0.12.10" && beta == "v0.13.0-beta.10" && same == nil && newer == nil)
+        let betaOne = ReleaseVersion.installed(["CFBundleShortVersionString":"0.14.0","SightbarBeta":1])
+        let final = ReleaseVersion.installed(["CFBundleShortVersionString":"0.14.0"])
+        precondition(betaOne == "0.14.0-beta.1" && final == "0.14.0")
+        precondition(ReleaseVersion.installed(["CFBundleShortVersionString":"0.14.0","SightbarBeta":-1]).isEmpty)
+        let preview = Data(#"[{"tag_name":"v0.14.0-beta.2","draft":false,"prerelease":true}]"#.utf8)
+        let publicBuild = Data(#"[{"tag_name":"v0.14.0","draft":false,"prerelease":false}]"#.utf8)
+        let next = try PublicRelease.latest(preview,installed:betaOne,includeBetas:true)
+        let upgrade = try PublicRelease.latest(publicBuild,installed:next!,includeBetas:false)
+        let earlier = try PublicRelease.latest(preview,installed:final,includeBetas:true)
+        precondition(next == "v0.14.0-beta.2" && upgrade == "v0.14.0" && earlier == nil)
         let suite = "Updates-" + UUID().uuidString
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
+        defaults.set(next,forKey:"availableRelease")
+        precondition(ReleaseChecker(defaults:defaults,installed:betaOne).available == next)
+        precondition(ReleaseChecker(defaults:defaults,installed:"0.13.0").available == nil)
+        defaults.set(false,forKey:"betaReleases")
+        precondition(ReleaseChecker(defaults:defaults,installed:betaOne).available == nil)
         defaults.set("v0.12.10",forKey:"availableRelease")
         let checker = ReleaseChecker(defaults:defaults,installed:"0.12.1")
         let now = Date()
@@ -289,6 +327,7 @@ import Carbon.HIToolbox
         try checkReleases()
         checkPanelKeys()
         checkReadingHelp()
+        try checkCanvas()
         checkWidgets()
         try! checkTower()
         try! checkRoster()
@@ -475,17 +514,18 @@ import Carbon.HIToolbox
         precondition(link.text(.wifiSNR) == "27 dB" && link.text(.wifiRate) == "867 Mbps")
         precondition(link.text(.wifiSignal) == "-65 dBm" && link.text(.wifiNoise) == "-92 dBm")
         for (rssi,expected) in [(-55,WiFiStrength.excellent),(-56,.good),(-67,.good),(-68,.fair),(-74,.fair),(-75,.weak)] {
-            let value = ReadingValue(signal:WiFiLink(powered:true,rssi:rssi))
+            let value = ReadingValue(wifi:WiFiLink(powered:true,rssi:rssi),reading:.wifiSignal)
             precondition(value.strength == expected && value.badgeText == expected.rawValue)
+            precondition(Recipe.Reading.wifiSignal.tooltip(for:value)?.contains("✓ " + expected.rawValue) == true)
             precondition(value.detailText == expected.rawValue + " · " + String(rssi) + " dBm")
         }
         precondition(Recipe.Reading.wifiSignal.sample.badgeText == "Excellent")
-        precondition(ReadingValue(signal:nil).badgeText == "—")
+        precondition(ReadingValue(wifi:nil,reading:.wifiSignal).badgeText == "—")
         let off = WiFiLink(powered:false,rssi:-65,noise:-92,rate:144)
         precondition(off.text(.wifiSignal) == "Off" && off.margin == nil && off.rate == nil)
         let missing = WiFiLink(powered:true,rssi:0,noise:-92,rate:144)
-        precondition(off.strength == nil && ReadingValue(signal:off).badgeText == "Off")
-        precondition(missing.strength == nil && ReadingValue(signal:missing).badgeText == "No link")
+        precondition(off.strength == nil && ReadingValue(wifi:off,reading:.wifiSignal).badgeText == "Off")
+        precondition(missing.strength == nil && ReadingValue(wifi:missing,reading:.wifiSignal).badgeText == "No link")
         precondition(missing.signal == nil && missing.noise == nil && missing.rate == nil)
         precondition(WiFiLink(powered:true,rssi:-45,noise:0,rate:.nan).margin == nil)
         let id = UUID()

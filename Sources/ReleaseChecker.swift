@@ -3,6 +3,16 @@ import AppKit
 struct ReleaseVersion:Comparable {
     let numbers:[Int]
     let beta:Int?
+    // Apple requires a numeric short version. Keep the prerelease sequence
+    // separate so a beta can discover both the next beta and the final build.
+    static func installed(_ info:[String:Any] = Bundle.main.infoDictionary ?? [:]) -> String {
+        guard let base = info["CFBundleShortVersionString"] as? String,
+              let version = Self(base),version.beta == nil,!base.hasPrefix("v") else { return "" }
+        guard let sequence = info["SightbarBeta"] else { return base }
+        guard let number = sequence as? Int,number > 0 else { return "" }
+        return "\(base)-beta.\(number)"
+    }
+
     init?(_ tag:String) {
         let raw = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         let parts = raw.components(separatedBy:"-beta.")
@@ -57,15 +67,18 @@ struct PublicRelease:Decodable {
     private let endpoint = URL(string:"https://api.github.com/repos/Ryanv030/Sightbar/releases?per_page=30")!
     private var checking = false
     private var daily:Bool { defaults.bool(forKey:"dailyReleaseCheck") }
-    private var betas:Bool { defaults.bool(forKey:"betaReleases") }
+    private var betas:Bool {
+        defaults.object(forKey:"betaReleases") as? Bool ?? (ReleaseVersion(installed)?.beta != nil)
+    }
     private(set) var available:String?
     var changed:(() -> Void)?
 
-    init(defaults:UserDefaults = .standard,installed:String = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "") {
+    init(defaults:UserDefaults = .standard,installed:String = ReleaseVersion.installed()) {
         self.defaults = defaults
         self.installed = installed
+        super.init()
         if let saved = defaults.string(forKey:"availableRelease"), let next = ReleaseVersion(saved),
-           let current = ReleaseVersion(installed), next > current { available = saved }
+           let current = ReleaseVersion(installed), next > current, next.beta == nil || betas { available = saved }
     }
 
     func due(_ now:Date) -> Bool {

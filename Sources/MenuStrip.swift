@@ -30,7 +30,8 @@ struct MenuReading:Equatable {
         case .app(let id) where id == library.focus.id: return single(library.focus.actionTitle)
         case .app(let id) where id == library.tokens.id: return single(value(.tokens))
         case .custom(let id):
-            guard let design = library.design(id),let metric = design.readings.first else { return single("Paused") }
+            guard let design = library.design(id) else { return single("Paused") }
+            guard let metric = design.readings.first else { return single(title) }
             if design.pairedLoad {
                 let cpu = "CPU " + value(.cpu), gpu = "GPU " + value(.gpu)
                 return Self(widget:item,text:cpu,second:gpu,help:cpu + " · " + gpu)

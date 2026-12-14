@@ -40,6 +40,7 @@
     button:(id,label,x,y,w,h,bg="tint",fg="ink")=>controls.push({kind:"button",id,label,x,y,w,h,bg,fg}),
     slider:(id,label,x,y,w,value)=>controls.push({kind:"slider",id,label,x,y,w,h:26,value})
   };
+  if (f.networkHistory) api.networkHistory = f.networkHistory;
   // Only the source field becomes a function. Readings, input events and
   // persisted data always arrive as structured arguments.
   const draw = new Function(...Object.keys(api), '"use strict";\n' + source);

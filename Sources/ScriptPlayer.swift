@@ -18,16 +18,18 @@ struct ScriptEvent:Encodable,Equatable {
 struct ScriptInput:Encodable,Equatable {
     var data:[String:Double], labels:[String:String], height:Int, tint:String
     var preview:Bool, reduced:Bool, backdrop:Bool
+    let networkHistory:[[Double?]]?
     var state = "{}", memory = "{}", canSave = false
     var time = 0.0, dt = 0.0
     var event = ScriptEvent(type:"draw")
     var pointer = ScriptEvent(type:"leave")
 
-    init(_ program:WidgetCanvas,tint:Recipe.Tint,inputs:[String:CanvasAtom],preview:Bool,reduced:Bool,allowBackdrop:Bool = false) {
+    init(_ program:WidgetCanvas,tint:Recipe.Tint,inputs:[String:CanvasAtom],preview:Bool,reduced:Bool,allowBackdrop:Bool = false,networkHistory:[[Double?]] = []) {
         data = inputs.compactMapValues(\.number)
         labels = inputs.mapValues(\.text)
         self.tint = tint.rawValue
         self.preview = preview
+        self.networkHistory = program.networkHistory == true ? (preview ? [] : networkHistory) : nil
         self.reduced = reduced
         height = program.height
         backdrop = program.backdrop == true && (preview || allowBackdrop)

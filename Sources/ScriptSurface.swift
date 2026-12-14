@@ -19,6 +19,7 @@ struct ScriptSurface:View {
     let preview:Bool
     let visible:Bool
     var allowBackdrop = false
+    var networkHistory:[[Double?]] = []
     let inputs:[String:CanvasAtom]
     @ObservedObject var player:ScriptPlayer
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -26,7 +27,8 @@ struct ScriptSurface:View {
     @State private var dragging = false
 
     var body:some View {
-        let input = ScriptInput(program,tint:tint,inputs:inputs,preview:preview,reduced:reduced,allowBackdrop:allowBackdrop)
+        let input = ScriptInput(program,tint:tint,inputs:inputs,preview:preview,reduced:reduced,allowBackdrop:allowBackdrop,
+                                networkHistory:networkHistory)
         let summary = input.labels.sorted { $0.key < $1.key }.map { $0.key + " " + $0.value }.joined(separator:", ")
         ZStack(alignment:.topLeading) {
             if let failure = player.failure {

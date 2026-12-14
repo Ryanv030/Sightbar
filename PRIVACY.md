@@ -8,6 +8,8 @@ The default bar samples available fan speeds through AppleSMC and reads the curr
 
 The Network widget reads macOS byte counters for Wi-Fi and Ethernet while a widget with a network reading is pinned on the active bar, displayed in the menu bar or open. It does not inspect packet contents, destinations, network names or individual apps. Studio uses sample numbers.
 
+When a script requests network history, the access review identifies each direction that will include the last 60 seconds. Sightbar samples approved rates about once a second while the widget is pinned, displayed or open. The meter keeps the history in memory and clears each direction when the last widget using its history stops. The script only receives the directions you approved for that widget.
+
 CPU and GPU widgets sample system-wide activity and keep up to 30 recent samples in memory. The Wi-Fi widget reads signal, noise and transmit rate from the current connection through CoreWLAN. It does not scan for nearby networks, read the network name or generate test traffic.
 
 Widget Studio uses sample previews. Each saved widget has its own approval list for readings and actions. Edit it in **Access**. Older designs keep their existing permissions. This approval is separate from macOS prompts and shared integrations. Disabling a reading for one widget leaves other widgets using the same source alone.

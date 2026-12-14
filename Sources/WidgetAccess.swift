@@ -78,6 +78,9 @@ extension Recipe {
             if canvas?.backdrop == true { choices.append((Self.themeScript,"Draw behind the Active bar")) }
         }
         return choices + readings.map { reading in
+            if canvas?.networkHistory == true && (reading == .download || reading == .upload) {
+                return (reading.accessKey,"Show " + reading.label.lowercased() + " and its last 60 seconds")
+            }
             let keys = canvas?.fields?.keys.sorted().joined(separator:", ")
             let label = reading == .feed && keys != nil ? "Read local value.json and named fields" : reading.disclosure
             return (reading.accessKey,label)
@@ -127,6 +130,9 @@ extension SavedWidget {
         alert.informativeText = "Choose what this widget can show and do. Buttons run only when pressed. Integrations and Mac permissions stay separate. Turn off all readings to pause."
         if design.canvas?.scripted == true {
             alert.informativeText = "This widget includes JavaScript. Run it only if you trust the design. Check Run JavaScript to enable it with the data you select. Leave it unchecked to save it paused."
+            if design.canvas?.networkHistory == true {
+                alert.informativeText += " Sightbar keeps the selected rates in memory while pinned or open."
+            }
             if design.canvas?.storage == true { alert.informativeText += " Remembered data can include readings. Changing the program or access clears it." }
         }
         if let fields = design.canvas?.fields?.keys.sorted() {

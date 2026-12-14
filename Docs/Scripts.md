@@ -6,6 +6,7 @@ Use Canvas 2 for an interactive scene, game, editor or simulation. [Canvas 1](Ca
 
 In **Sliders → Create custom widget → Mini apps**, choose a design under **JavaScript**.
 
+- **[Network activity](../Examples/Canvas/NetworkActivity.json)** shows current traffic, the change since ten seconds ago and how long 1 GB would take at each rate. Choose **Download** or **Upload** to zoom in on a single direction. Move over the graph to inspect a moment. Its first minute fills in as Sightbar samples your Mac.
 - **[Koi currents](../Examples/Canvas/Koi.json)** maps download and upload rates to fish movement. Tap the water, try night mode and pause the fish. Enable **Draw behind the Active bar** for the pond background.
 - **[Pocket pixels](../Examples/Canvas/Pixel.json)** lets you paint a badge with a mouse or trackpad. Choose a color and drag on the grid. Try Mirror or Undo. To keep your work between launches, enable **Remember widget data on this Mac** when saving. The sample sketch stays in Studio.
 - **New script** opens an editable counter. Change the script directly or select **Edit JSON** to change the inputs, height or other options.
@@ -53,6 +54,7 @@ Import this JSON or paste it into the widget editor. It gives you a draggable sl
 | --- | --- |
 | `badge`, `panel`, `bar` | Draw in 118 × 34, 320 × `height` and 640 × 44 points respectively. Each has `width` and `height`. Top left is (0, 0). |
 | `data`, `labels` | Approved numeric readings and display strings. Check `Number.isFinite(data.cpu)` before using a number. For an [external app](Canvas.md#connect-your-app), use `data['feed.passed']` or `labels['feed.project']`. |
+| `networkHistory` | With `"networkHistory":true` inside `canvas` and a `download` or `upload` reading, each row is `[Unix second, download Mbit/s, upload Mbit/s]`. Rows run oldest to newest. A direction without access is `null`. Expect gaps after sleep and an empty array during preview or startup. |
 | `event` | One of `draw`, `button`, `slider`, `hover`, `down`, `drag`, `up` or `leave` in `event.type`. Controls include `event.id`. Sliders supply `event.value`. Pointer events inside the panel include `event.x` and `event.y`. |
 | `pointer` | Pointer position and type as of this event, initially `leave`. Continuous moves may be combined. For smooth strokes, connect successive positions as in Pocket pixels. |
 | `time`, `dt` | Elapsed visible time and time since the previous frame, in seconds. Both are zero in a still or with Reduce Motion. |
@@ -61,6 +63,14 @@ Import this JSON or paste it into the widget editor. It gives you a draggable sl
 | `memory`, `canSave` | Up to 8 KiB of JSON. Only persists with `"storage":true` and local approval. Write on button, slider or pointer up. Check `canSave` to show whether changes will persist. |
 
 Set `fps` to 0 for redraws on input or to 1–30 for animation. Keep animations usable when reduced. Set `"backdrop":true` to request drawing on `bar`. The first approved, visible widget on the current page supplies a dimmed, stretched background. Native controls remain above it. The compact macOS status item uses a reading or title.
+
+### Animate your own network widget
+
+<img src="NetworkActivity.png" width="354" alt="Network activity sample with animated badge, current rates, one-minute graph and direction controls">
+
+Starting in 0.14.0 beta 2, you can use the same minute of traffic in a chart, a moving scene or both. Set `canvas.networkHistory` to `true` and request the directions you use. Sightbar samples local Wi-Fi and Ethernet counters about once a second while the widget is pinned, displayed or open. Each rate is a five-second moving average. It includes local transfers and measures the traffic passing through your Mac. A quiet connection can read zero even with a fast internet plan.
+
+The native meter keeps this history in memory. Your script only draws while visible. Use `networkHistory` directly on each frame and check for missing values before drawing. The bundled widget uses synthetic history only in sample mode. Edit the `panel` drawing calls to animate the expanded view, or leave the graph in place and change just the `badge`.
 
 ## Drawing reference
 

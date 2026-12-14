@@ -167,8 +167,10 @@ struct ShelfStop:Equatable {
     }
 
     private func syncMeters() {
-        let readings = Set(customReadings)
-        network.setActive(readings.contains(where: { $0.isNetwork }))
+        let widgets = activeDesigns
+        let readings = Set(widgets.flatMap(\.readings))
+        let history = Set(widgets.filter { $0.canvas?.networkHistory == true }.flatMap(\.readings))
+        network.setActive(readings.contains(where: { $0.isNetwork }),history:history)
         metrics.select(readings)
     }
 
@@ -299,15 +301,17 @@ struct ShelfStop:Equatable {
         store(items,inMenu:inMenu)
     }
 
-    private func readings(_ items:[Widget]) -> [Recipe.Reading] {
-        items.flatMap { item -> [Recipe.Reading] in
-            if case .custom(let id) = item { return design(id)?.readings ?? [] }
-            return []
+    private func designs(_ items:[Widget]) -> [Recipe] {
+        items.compactMap { item in
+            guard case .custom(let id) = item else { return nil }
+            return design(id)
         }
     }
-    private var customReadings:[Recipe.Reading] {
-        readings(pinned + displayed + [showing].compactMap { $0 })
+    private func readings(_ items:[Widget]) -> [Recipe.Reading] { designs(items).flatMap(\.readings) }
+    private var activeDesigns:[Recipe] {
+        designs(pinned + displayed + [showing].compactMap { $0 })
     }
+    private var customReadings:[Recipe.Reading] { activeDesigns.flatMap(\.readings) }
     var menuNeedsTower:Bool {
         displayed.contains(.app(tower.id)) || readings(displayed).contains(where: { $0.isTower })
     }

@@ -73,6 +73,13 @@ struct Traffic: Codable, Equatable {
     private var sampledAt = Date.distantPast
     private var savedAt = Date.distantPast
     private var rateSamples:[(end:Date,seconds:TimeInterval,bytes:Traffic)] = []
+    private struct Rate {
+        let second:Int
+        var down:Double?
+        var up:Double?
+    }
+    private var recent:[Rate] = []
+    private(set) var historyDirections:Set<Recipe.Reading> = []
     private(set) var started:Date?
     private(set) var day:Day
     private(set) var session = Traffic()
@@ -85,7 +92,17 @@ struct Traffic: Codable, Equatable {
         day = (try? JSONDecoder().decode(Day.self,from:defaults.data(forKey:Self.key) ?? Data())) ?? Day(date:.now)
     }
 
-    func setActive(_ active:Bool,now:Date = .now) {
+    func setActive(_ active:Bool,history:Set<Recipe.Reading> = [],now:Date = .now) {
+        let directions = active ? history.intersection([.download,.upload]) : []
+        if directions != historyDirections {
+            historyDirections = directions
+            if directions.isEmpty { recent.removeAll() }
+            for i in recent.indices {
+                if !directions.contains(.download) { recent[i].down = nil }
+                if !directions.contains(.upload) { recent[i].up = nil }
+            }
+            recent.removeAll { $0.down == nil && $0.up == nil }
+        }
         guard active != (started != nil) else { return }
         if active {
             started = now
@@ -110,12 +127,13 @@ struct Traffic: Codable, Equatable {
     func tick(visible:Bool,now:Date = .now) {
         guard started != nil else { return }
         let elapsed = now.timeIntervalSince(sampledAt)
-        if !visible && elapsed >= 0 && elapsed < 15 { return }
+        if !visible && historyDirections.isEmpty && elapsed >= 0 && elapsed < 15 { return }
         let calendar = Calendar.current
         let sameDay = calendar.isDate(day.date,inSameDayAs:now)
         if !sameDay { day = Day(date:now) }
         let current = read()
         defer {
+            if !historyDirections.isEmpty { recordRate(now) }
             previous = current
             sampledAt = now
             if !sameDay || now.timeIntervalSince(savedAt) >= 60 { save(now) }
@@ -131,6 +149,28 @@ struct Traffic: Codable, Equatable {
         // Avoid attributing an overnight sleep gap to the new day.
         if sameDay || elapsed <= 20 { day.bytes.add(delta) }
         updateRates(delta,elapsed:elapsed,now:now)
+    }
+
+    // One sample per second, with gaps for unavailable counters and sleep.
+    // Only the native meter runs while the Active bar is closed.
+    private func recordRate(_ now:Date) {
+        let second = Int(now.timeIntervalSince1970)
+        recent.removeAll { $0.second < second - 60 || $0.second >= second }
+        guard let speed else { return }
+        recent.append(Rate(second:second,
+                           down:historyDirections.contains(.download) ? Double(speed.down)*8/1_000_000 : nil,
+                           up:historyDirections.contains(.upload) ? Double(speed.up)*8/1_000_000 : nil))
+    }
+
+    // Different widgets can have different grants even when sharing the meter.
+    func history(for readings:[Recipe.Reading]) -> [[Double?]] {
+        let down = readings.contains(.download), up = readings.contains(.upload)
+        guard down || up else { return [] }
+        return recent.compactMap { row in
+            let d = down ? row.down : nil, u = up ? row.up : nil
+            guard d != nil || u != nil else { return nil }
+            return [Double(row.second),d,u]
+        }
     }
 
     private func resetRates() {

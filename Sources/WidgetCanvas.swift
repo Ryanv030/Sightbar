@@ -16,6 +16,7 @@ struct WidgetCanvas:Codable,Equatable {
     var fps:Int?
     let backdrop:Bool?
     let storage:Bool?
+    let networkHistory:Bool?
     var scripted:Bool { version == 2 }
 
     // A change in playback speed doesn't alter code, inputs or capabilities.
@@ -37,9 +38,10 @@ struct WidgetCanvas:Codable,Equatable {
         state = nil
         backdrop = nil
         storage = nil
+        networkHistory = nil
     }
     enum CodingKeys:String,CodingKey,CaseIterable {
-        case version,height,state,fields,badgeLayers = "badge",panelLayers = "panel",script,fps,backdrop,storage
+        case version,height,state,fields,badgeLayers = "badge",panelLayers = "panel",script,fps,backdrop,storage,networkHistory
     }
     static let maxBytes = 64 * 1024
     var byteLimit:Int { scripted ? Self.maxBytes : 32 * 1024 }
@@ -94,6 +96,9 @@ struct WidgetCanvas:Codable,Equatable {
             allowed.formUnion(fields.keys.map { "feed." + $0 })
         }
         if scripted {
+            if networkHistory == true && !readings.contains(.download) && !readings.contains(.upload) {
+                throw StudioError("Network history needs a download or upload reading.")
+            }
             guard badgeLayers == nil, panelLayers == nil, state == nil,
                   (40...300).contains(height), (0...30).contains(fps ?? 0),
                   let script,!script.isEmpty,script.count <= 2048,
@@ -103,7 +108,7 @@ struct WidgetCanvas:Codable,Equatable {
             }
             return
         }
-        guard script == nil, fps == nil, backdrop == nil, storage == nil,
+        guard script == nil, fps == nil, backdrop == nil, storage == nil, networkHistory == nil,
               (40...300).contains(height), !badge.isEmpty, !panel.isEmpty,
               badge.count <= 32, panel.count <= 80 else {
             throw StudioError("Canvas 1 needs 1–32 badge layers and 1–80 panel layers, height 40–300. Scripts require version 2.")

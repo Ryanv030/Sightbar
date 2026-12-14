@@ -77,6 +77,27 @@ import Carbon.HIToolbox
         precondition(SavedWidget(id:id,design:pixels,grants:[Recipe.runScript]).active == pixels)
         print("Passed real XPC drawing, structure, script opt-in and partial access.")
 
+        let activity = try WidgetTools.load(URL(fileURLWithPath:"Examples/Canvas/NetworkActivity.json"))
+        precondition(StudioModel.canvases.contains(activity))
+        let chart = activity.canvas!
+        let samples:[[Double?]] = (0...60).map { [Double($0),Double($0),nil] }
+        let values = chart.inputs([.download:Recipe.Reading.download.sample],feed:nil,preview:false)
+        let sampleInput = ScriptInput(chart,tint:.sky,inputs:values,preview:true,reduced:true,networkHistory:samples)
+        precondition(sampleInput.networkHistory == [])
+        let plain = ScriptInput(koi.canvas!,tint:.sky,inputs:values,preview:false,reduced:true,networkHistory:samples)
+        precondition(plain.networkHistory == nil)
+        var chartInput = ScriptInput(chart,tint:.sky,inputs:values,preview:false,reduced:false,networkHistory:samples)
+        let source = chart.script!.joined(separator:"\n")
+        for mode in ["both","download","upload"] {
+            chartInput.event = ScriptEvent(type:"button",id:mode)
+            chartInput.pointer = ScriptEvent(type:"hover",x:200,y:120)
+            let frame = try DrawingService.shared.still(source:source,input:chartInput)
+            precondition(frame.controls.count == 3 && !frame.state.contains("history"))
+        }
+        let denied = ScriptInput(chart,tint:.sky,inputs:[:],preview:false,reduced:true)
+        _ = try DrawingService.shared.still(source:source,input:denied)
+        print("Passed Network activity replay, partial access, empty inputs and preview isolation.")
+
         let program = pixels.canvas!
         let input = ScriptInput(program,tint:pixels.tint,inputs:[:],preview:true,reduced:true)
         func run(_ body:String) throws -> ScriptFrame {

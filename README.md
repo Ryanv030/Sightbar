@@ -67,6 +67,8 @@ Click **ⓘ** beside a reading to [see what the number means](Docs/Guide.md#expl
 
 **Make a mini app without rebuilding Sightbar.** In a build with Canvas support, open **Sliders → Create custom widget → Mini apps**. Pick **Room check**, try its controls with sample data, then pin it and set a signal reference at your desk. Walk closer to your router and the badge shows the difference. The whole design lives in [one JSON file](Examples/Canvas/RoomCheck.json).
 
+**See what changed on your network.** Choose [Network activity](Examples/Canvas/NetworkActivity.json) under **Mini apps → JavaScript**. The badge animates with traffic. Open it to compare download and upload over the last minute, focus on one direction or hover over a point for the exact rate. You can change the animation and the entire panel in **Edit script**.
+
 **For custom interactions**, try [Koi currents](Examples/Canvas/Koi.json) or [Pocket pixels](Examples/Canvas/Pixel.json) in **Mini apps → JavaScript**. Review the code, choose **Run sample**, then use **Add to bar** and explicitly enable **Run JavaScript**. Saving local data and painting behind the bar are optional. See the [script guide](Docs/Scripts.md) for the drawing API and trust model.
 
 Your assistant can draw an original Active bar badge and panel, add local buttons, animate shapes and graph readings. Use **Copy prompt** to remix a design or **Edit widget code** to change it yourself. Developers can [connect their app](Docs/Canvas.md#connect-your-app) to a widget or try [Agent orbit](Examples/AgentOrbit.json) with T3 Code. The persistent menu strip keeps a compact text readout.

@@ -634,7 +634,52 @@ import Carbon.HIToolbox
         guard case .custom(let id) = item else { fatalError() }
         library.install(.starters[0],id:id,pin:true,grants:Recipe.starters[0].permissions)
         precondition(library.network.started == nil)
-        print("Passed network totals, rates, resets, missing samples, rollover, persistence and pin lifecycle.")
+        let activity = try WidgetTools.load(URL(fileURLWithPath:"Examples/Canvas/NetworkActivity.json"))
+        precondition(activity.canvas?.networkHistory == true)
+        var invalid = activity
+        invalid.readings = [.session]
+        precondition(!invalid.valid)
+        library.install(activity,id:id,pin:true,grants:activity.permissions.subtracting([Recipe.runScript]))
+        precondition(library.network.started == nil)
+        library.install(activity,id:id,pin:true,grants:[Recipe.runScript,"read.download"])
+        precondition(library.network.historyDirections == [.download])
+        library.install(activity,id:id,pin:true,grants:activity.permissions)
+        precondition(library.network.historyDirections == [.download,.upload])
+        library.toggle(item)
+        precondition(library.network.started == nil && library.network.historyDirections.isEmpty)
+
+        sample = ["en0":Traffic()]
+        meter.setActive(true,history:[.download,.upload],now:time(60))
+        for i in 1...70 {
+            sample = ["en0":Traffic(down:UInt64(i)*125_000,up:UInt64(i)*250_000)]
+            meter.tick(visible:false,now:time(Double(i+60)))
+        }
+        let rates = meter.history(for:activity.readings)
+        precondition(rates.count == 61 && rates.first == [time(70).timeIntervalSince1970,1,2])
+        precondition(meter.history(for:[.download]).last == [time(130).timeIntervalSince1970,1,nil])
+        precondition(meter.history(for:[.upload]).last == [time(130).timeIntervalSince1970,nil,2])
+        precondition(meter.history(for:[.session]).isEmpty)
+        meter.tick(visible:true,now:time(130.25))
+        precondition(meter.history(for:activity.readings).count == 61)
+        meter.setActive(true,history:[.upload])
+        precondition(meter.history(for:[.download]).isEmpty && meter.history(for:[.upload]).count == 61)
+        meter.setActive(true,history:[.download,.upload])
+        precondition(meter.history(for:[.download]).isEmpty)
+        sample = nil
+        meter.tick(visible:false,now:time(131))
+        precondition(meter.history(for:[.upload]).count == 60)
+        sample = ["en0":Traffic()]
+        meter.tick(visible:false,now:time(132))
+        meter.tick(visible:false,now:time(133))
+        precondition(meter.history(for:[.download]) == [[time(133).timeIntervalSince1970,0,nil]])
+        meter.tick(visible:false,now:time(200))
+        precondition(meter.history(for:activity.readings).isEmpty)
+        meter.tick(visible:false,now:time(201))
+        precondition(meter.history(for:activity.readings).count == 1)
+        meter.setActive(true)
+        precondition(meter.history(for:activity.readings).isEmpty)
+        meter.setActive(false,now:time(202))
+        print("Passed network totals, rates, history, direction grants, resets, missing samples, rollover, persistence and pin lifecycle.")
     }
 
     @MainActor static func extensionsCheck(_ defaults:UserDefaults) throws {

@@ -518,6 +518,7 @@ struct RecipeContent: View {
                 ScriptSurface(program:program,tint:design.tint,badge:badge,preview:preview,
                               visible:!session.still && (preview || !badge || library.barVisible),
                               allowBackdrop:id.flatMap(library.record)?.allowed.contains(Recipe.themeScript) == true,
+                              networkHistory:program.networkHistory == true && !preview ? network.history(for:design.readings) : [],
                               inputs:program.inputs(values,feed:feed,preview:preview),player:session.player)
                     .id(ObjectIdentifier(session.player))
             } else {

@@ -48,7 +48,16 @@ Sightbar reads the Mac’s Wi-Fi and Ethernet byte counters about once a second 
 
 ## Wi-Fi
 
-**Wi-Fi** shows signal strength in dBm. A value closer to zero means a stronger signal. Open the widget to see background noise, signal-to-noise ratio and the transmit link rate between your Mac and its access point. For example, a signal of −54 dBm with noise at −94 dBm gives 40 dB of separation. More separation means the signal stands out more clearly. Use **Network** to see how much data is actually moving.
+**Wi-Fi** rates the signal reaching your Mac. The label works in both color and monochrome. Open the widget to see the exact signal power in dBm. A number closer to zero means a stronger signal.
+
+| Badge | Color | Signal in dBm |
+| --- | --- | --- |
+| Excellent | Green | −55 or higher |
+| Good | Blue | −67 to −56 |
+| Fair | Amber | −74 to −68 |
+| Weak | Red | −75 or lower |
+
+These ranges are a guide. Even with a strong signal, a busy network can slow things down. Open the widget to see background noise, signal-to-noise ratio and the transmit link rate between your Mac and its access point. For example, a signal of −54 dBm with noise at −94 dBm gives 40 dB of separation. More separation means the signal stands out more clearly. Use **Network** to see how much data is actually moving.
 
 The widget checks the current connection about every five seconds while displayed. **Off** means the radio is off. **No link** means the Mac has no usable signal reading. A dash marks an unavailable measurement.
 

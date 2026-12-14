@@ -53,7 +53,7 @@ The script builds a development copy in the project directory. Keep it separate 
 | Fans and sound | Toggle Automatic and Full blast from the bar. Open fan history from the glasses. Adjust or mute sound. |
 | [Bluetooth](Examples/Bluetooth.json) | Count connected and paired devices. Open device controls to connect or disconnect an accessory. |
 | [CPU & GPU](Examples/Processors.json) | Watch processor usage in the bar. Open two graphs of recent activity on Macs that report both readings. |
-| [Wi-Fi](Examples/WiFi.json) | Check signal strength, background noise, signal-to-noise ratio and transmit link rate. |
+| [Wi-Fi](Examples/WiFi.json) | See a color-coded [signal rating](Docs/Guide.md#wi-fi). Open it for signal strength, noise and link speed to your router. |
 | Focus | Keep selected apps visible. Press Control–Option–F again to hide new clutter. |
 | Agent Control Tower | Check working, waiting and completed T3 Code chats. Expand helpers or jump into a thread. |
 | Grok Bot | Pick a bot, draft a message, review in Grok or explicitly send through the desktop app. |

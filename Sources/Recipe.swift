@@ -20,10 +20,10 @@ struct Recipe: Codable,Equatable {
             switch self {
             case .cpu: return "CPU"
             case .gpu: return "GPU"
-            case .wifiSignal: return "Signal (RSSI)"
-            case .wifiNoise: return "Noise"
-            case .wifiSNR: return "Signal-to-noise"
-            case .wifiRate: return "Tx link rate"
+            case .wifiSignal: return "Wi-Fi signal"
+            case .wifiNoise: return "Background noise"
+            case .wifiSNR: return "Signal above noise"
+            case .wifiRate: return "Link to router"
             case .btConnected: return "Connected"
             case .btPaired: return "Paired devices"
             case .feed: return "Local value"
@@ -246,7 +246,8 @@ struct Recipe: Codable,Equatable {
         both since the last start or reset, download and upload are current speeds in Mbps or Kbps.
         The Network combination ["dataToday","download","upload","session"] shows both transfer rates in the badge.
         cpu and gpu are percent busy, not battery percentages. ["cpu","gpu"] shows both in the badge.
-        gpu needs driver support. wifiSignal and wifiNoise show RSSI and noise in dBm, wifiSNR is their difference in dB,
+        gpu needs driver support. wifiSignal rates the signal from Excellent to Weak and includes dBm in the panel.
+        wifiNoise shows background noise in dBm, wifiSNR is the gap above that noise in dB,
         and wifiRate is the Wi-Fi transmit link rate in Mbps, not internet throughput. These need a Wi-Fi link.
         btConnected and btPaired count Bluetooth devices of any type. The bluetooth button opens device controls.
         Bluetooth readings and controls need the Bluetooth integration. Do not assume a particular accessory.
@@ -269,7 +270,15 @@ struct ReadingValue {
     let text:String
     var percent:Int?
     init(_ text:String,_ percent:Int? = nil) { self.text = text; self.percent = percent }
+    var strength:WiFiStrength?
+    init(signal link:WiFiLink?) {
+        text = link?.text(.wifiSignal) ?? "—"
+        strength = link?.strength
+    }
+    var badgeText:String { strength?.rawValue ?? text }
+    var detailText:String { strength.map { $0.rawValue + " · " + text } ?? text }
     func color(_ recipe:Recipe) -> Color {
+        if let strength { return strength.color }
         if let percent, percent < recipe.warnBelow { return Color(0xFF8085) }
         return recipe.tint.color
     }
@@ -282,7 +291,8 @@ struct ReadingValue {
         if preview { return kind.sample }
         let tokens = library.tokens
         switch kind {
-        case .cpu,.gpu,.wifiSignal,.wifiNoise,.wifiSNR,.wifiRate:
+        case .wifiSignal: return ReadingValue(signal:library.metrics.wifi)
+        case .cpu,.gpu,.wifiNoise,.wifiSNR,.wifiRate:
             return ReadingValue(library.metrics.text(kind))
         case .btConnected,.btPaired:
             let bt = library.bluetooth
@@ -407,7 +417,9 @@ struct RecipeContent: View {
                     } else {
                         Image(systemName:design.icon).foregroundStyle(value.color(design))
                     }
-                    Text(first == .btConnected && Int(value.text) != nil ? value.text + (value.text == "1" ? " device" : " devices") : value.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
+                    Text(first == .btConnected && Int(value.text) != nil ? value.text + (value.text == "1" ? " device" : " devices") : value.badgeText)
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
+                        .foregroundStyle(value.strength?.color ?? Color.cream)
                 }.font(.system(size:13,weight:.bold,design:.rounded)).padding(.horizontal,5)
             } else {
                 VStack(spacing:7) {
@@ -423,7 +435,7 @@ struct RecipeContent: View {
                             HStack {
                                 Label(metric.label,systemImage:metric.symbol).foregroundStyle(Color.dim)
                                 Spacer()
-                                Text(verbatim:value.text).lineLimit(1).truncationMode(.tail).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
+                                Text(verbatim:value.detailText).lineLimit(1).minimumScaleFactor(0.82).monospacedDigit().fontWeight(.bold).foregroundStyle(value.color(design))
                             }.padding(.horizontal,10).frame(height:open == nil && design.readings.count == 4 ? 25 : 31)
                              .background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
                         }

@@ -404,9 +404,18 @@ import Carbon.HIToolbox
         let link = WiFiLink(powered:true,rssi:-65,noise:-92,rate:866.7)
         precondition(link.text(.wifiSNR) == "27 dB" && link.text(.wifiRate) == "867 Mbps")
         precondition(link.text(.wifiSignal) == "-65 dBm" && link.text(.wifiNoise) == "-92 dBm")
+        for (rssi,expected) in [(-55,WiFiStrength.excellent),(-56,.good),(-67,.good),(-68,.fair),(-74,.fair),(-75,.weak)] {
+            let value = ReadingValue(signal:WiFiLink(powered:true,rssi:rssi))
+            precondition(value.strength == expected && value.badgeText == expected.rawValue)
+            precondition(value.detailText == expected.rawValue + " · " + String(rssi) + " dBm")
+        }
+        precondition(Recipe.Reading.wifiSignal.sample.badgeText == "Excellent")
+        precondition(ReadingValue(signal:nil).badgeText == "—")
         let off = WiFiLink(powered:false,rssi:-65,noise:-92,rate:144)
         precondition(off.text(.wifiSignal) == "Off" && off.margin == nil && off.rate == nil)
         let missing = WiFiLink(powered:true,rssi:0,noise:-92,rate:144)
+        precondition(off.strength == nil && ReadingValue(signal:off).badgeText == "Off")
+        precondition(missing.strength == nil && ReadingValue(signal:missing).badgeText == "No link")
         precondition(missing.signal == nil && missing.noise == nil && missing.rate == nil)
         precondition(WiFiLink(powered:true,rssi:-45,noise:0,rate:.nan).margin == nil)
         let id = UUID()

@@ -8,6 +8,7 @@ struct MenuReading:Equatable {
     var second:String? = nil
     var help:String = ""
     var shortened:String? = nil
+    var strength:WiFiStrength? = nil
 
     @MainActor static func make(_ item:Widget,library:WidgetLibrary,meters:Instruments) -> Self {
         let reader = Readings(meters:meters,library:library)
@@ -33,6 +34,10 @@ struct MenuReading:Equatable {
             if design.pairedLoad {
                 let cpu = "CPU " + value(.cpu), gpu = "GPU " + value(.gpu)
                 return Self(widget:item,text:cpu,second:gpu,help:cpu + " · " + gpu)
+            }
+            if metric == .wifiSignal {
+                let signal = reader.value(metric,now:now)
+                return Self(widget:item,text:"Wi-Fi " + signal.badgeText,help:title + " · " + signal.detailText,strength:signal.strength)
             }
             if metric == .btConnected || metric == .btPaired { return single("BT " + value(metric)) }
             if metric == .cpu || metric == .gpu { return single(metric.label + " " + value(metric)) }
@@ -124,10 +129,13 @@ struct MenuReading:Equatable {
             }
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byTruncatingTail
-            func draw(_ text:String,_ x:CGFloat,_ centerY:CGFloat,_ width:CGFloat,_ font:NSFont,counts:Bool = false) {
+            func draw(_ text:String,_ x:CGFloat,_ centerY:CGFloat,_ width:CGFloat,_ font:NSFont,counts:Bool = false,strength:WiFiStrength? = nil) {
                 let height = ceil(font.ascender - font.descender)
                 let rect = NSRect(x:x,y:floor(centerY-height/2),width:width,height:height+1)
                 let line = NSMutableAttributedString(string:text,attributes:[.font:font,.foregroundColor:ink,.paragraphStyle:style])
+                if color,let strength {
+                    line.addAttribute(.foregroundColor,value:NSColor(strength.color),range:(text as NSString).range(of:strength.rawValue))
+                }
                 if color && counts {
                     for word in text.split(separator:" ") {
                         let tint:NSColor
@@ -156,7 +164,7 @@ struct MenuReading:Equatable {
                     draw(part.reading.text,x,14.5,w,Self.small)
                     draw(second,x,4.5,w,Self.small)
                 } else {
-                    draw(part.reading.text,x,10,w,Self.font,counts:part.reading.shortened != nil)
+                    draw(part.reading.text,x,10,w,Self.font,counts:part.reading.shortened != nil,strength:part.reading.strength)
                 }
                 if part.range.lowerBound > Self.glasses {
                     ink.withAlphaComponent(0.32).setFill()

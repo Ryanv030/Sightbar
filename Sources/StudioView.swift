@@ -201,7 +201,7 @@ struct StudioView:View {
     private var setupHint:String {
         if design.usesBluetooth && !library.bluetooth.gate.enabled { return "Turn on Bluetooth in Sightbar’s Integrations to see your devices." }
         if design.pairedLoad { return "CPU and GPU show recent usage. Some Macs don’t report GPU activity." }
-        if design.readings.contains(.wifiSignal) { return "A signal closer to zero is stronger. Tx link rate is the radio speed to your router." }
+        if design.readings.contains(.wifiSignal) { return "The bar rates your Wi-Fi signal from Excellent to Weak. Open the widget for exact readings." }
         if design.readings.contains(.feed) { return "Local value needs another app to provide data. Save and use Copy path to connect it." }
         if design.actions.contains(.openApp) { return "After saving, use Choose app to link the button on this Mac." }
         if design == .blank { return "Prefer some ideas? Paste the prompt into your favorite assistant." }
@@ -387,7 +387,7 @@ struct CustomPanel:View {
                 .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
         }
         if design.readings.contains(where:\.isWiFi) {
-            Text("Signal closer to zero is stronger. A larger signal-to-noise gap is better. Tx is the link to your router, not an internet speed test.")
+            Text("dBm measures signal power. −50 is stronger than −70. More separation from noise is better. See Network for actual download and upload speeds.")
                 .font(.caption).foregroundStyle(Color.dim).fixedSize(horizontal:false,vertical:true)
         }
         if design.usesBluetooth && !library.bluetooth.gate.enabled {

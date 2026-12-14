@@ -55,9 +55,33 @@ enum GPUUsage {
     }
 }
 
+// A guide to received signal strength, independent of internet throughput.
+enum WiFiStrength:String,Sendable {
+    case excellent = "Excellent", good = "Good", fair = "Fair", weak = "Weak"
+
+    init(dBm:Int) {
+        switch dBm {
+        case (-55)...: self = .excellent
+        case (-67)...: self = .good
+        case (-74)...: self = .fair
+        default: self = .weak
+        }
+    }
+
+    var color:Color {
+        switch self {
+        case .excellent: return .lime
+        case .good: return Color(0x8CE3FF)
+        case .fair: return Color(0xFFD16B)
+        case .weak: return Color(0xFF858C)
+        }
+    }
+}
+
 struct WiFiLink:Equatable,Sendable {
     let powered:Bool
     let signal,noise,rate:Int?
+    var strength:WiFiStrength? { signal.map(WiFiStrength.init(dBm:)) }
     var margin:Int? {
         guard let signal,let noise else { return nil }
         return signal - noise

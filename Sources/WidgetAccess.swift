@@ -13,7 +13,8 @@ extension Recipe.Reading {
         case .btConnected: return ReadingValue("2")
         case .btPaired: return ReadingValue("5")
         case .wifiSignal,.wifiNoise,.wifiSNR,.wifiRate:
-            return ReadingValue(WiFiLink(powered:true,rssi:-54,noise:-93,rate:866).text(self))
+            let sample = WiFiLink(powered:true,rssi:-54,noise:-93,rate:866)
+            return self == .wifiSignal ? ReadingValue(signal:sample) : ReadingValue(sample.text(self))
         case .battery: return ReadingValue("82%",82)
         case .storage: return ReadingValue("98 GB")
         case .uptime: return ReadingValue("6h 12m")
@@ -44,7 +45,8 @@ extension Recipe.Reading {
         case .btConnected: return "Count connected Bluetooth devices"
         case .btPaired: return "Count paired Bluetooth devices"
         case .cpu,.gpu: return "Show " + label + " utilization"
-        case .wifiSignal,.wifiNoise,.wifiSNR,.wifiRate: return "Show Wi-Fi " + label
+        case .wifiSignal: return "Show Wi-Fi signal strength"
+        case .wifiNoise,.wifiSNR,.wifiRate: return "Show Wi-Fi " + label.lowercased()
         case .whisper: return "Read recent Whisper Notes transcripts"
         case .feed: return "Read this widget’s local value.json"
         case .session: return "Show and reset network session totals"

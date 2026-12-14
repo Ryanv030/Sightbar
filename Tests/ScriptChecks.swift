@@ -270,7 +270,12 @@ import Carbon.HIToolbox
         precondition(motion.frame?.state == frozen)
         motion.detach(mount,panel:true)
         let badgeID = UUID()
-        library.install(koi,id:badgeID,pin:true,grants:[Recipe.runScript])
+        // The hosted view follows the Mac's actual SwiftUI Reduce Motion setting.
+        // Count redraws separately from movement so we can detect a hidden loop
+        // and a fresh frame on reopen even when the fish must stay still.
+        var badgeDesign = koi
+        badgeDesign.canvas?.script?.append("state.draws=(state.draws??0)+1;state.reduced=reduced;")
+        library.install(badgeDesign,id:badgeID,pin:true,grants:[Recipe.runScript])
         library.barVisible = true
         let meters = Instruments(sound:Sound(device:0,level:nil,muted:nil,name:"",canAdjust:false,canMute:false))
         let badge = RecipeContent(library.design(badgeID)!,id:badgeID,badge:true,meters:meters,library:library)
@@ -280,17 +285,33 @@ import Carbon.HIToolbox
         window.orderBack(nil)
         let clock = library.canvasSession(badgeID).player
         try await until("Badge did not draw") { clock.frame != nil }
-        let visible = clock.frame?.state
-        try await until("Badge did not animate") { clock.frame?.state != visible }
+        struct BadgeState:Decodable { let draws:Int, reduced:Bool, t:Double }
+        func badgeState() -> BadgeState? {
+            guard let frame = clock.frame else { return nil }
+            return try? JSONDecoder().decode(BadgeState.self,from:Data(frame.state.utf8))
+        }
+        guard let visible = badgeState() else { throw StudioError("Missing badge counters") }
+        print("Hosted badge Reduce Motion:",visible.reduced)
+        if visible.reduced {
+            try await Task.sleep(for:.milliseconds(300))
+            precondition(badgeState()?.t == 0 && badgeState()?.draws == visible.draws)
+        } else {
+            try await until("Badge did not animate with motion enabled") { (badgeState()?.t ?? 0) > visible.t }
+        }
         window.orderOut(nil)
         library.barVisible = false
         try await Task.sleep(for:.milliseconds(150))
-        let hidden = clock.frame?.state
+        guard let hidden = badgeState() else { throw StudioError("Badge lost its frame while hidden") }
         try await Task.sleep(for:.milliseconds(300))
-        precondition(clock.frame?.state == hidden)
+        precondition(badgeState()?.draws == hidden.draws)
         library.barVisible = true
         window.orderBack(nil)
-        try await until("Badge did not resume") { clock.frame?.state != hidden }
+        try await until("Badge did not redraw on reopen") { (badgeState()?.draws ?? 0) > hidden.draws }
+        if visible.reduced {
+            precondition(badgeState()?.t == 0)
+        } else {
+            try await until("Badge did not resume motion") { (badgeState()?.t ?? 0) > hidden.t }
+        }
         window.orderOut(nil)
         library.barVisible = false
         print("Passed animation, hidden panels, real Active bar hide/reopen and Reduce Motion.")

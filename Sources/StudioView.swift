@@ -74,18 +74,12 @@ struct StudioView:View {
                 Text("Sample values").font(.caption).foregroundStyle(Color.dim)
                 Spacer()
                 Menu {
-                    ForEach(Recipe.builtInExamples,id:\.title) { sample in
+                    ForEach(Recipe.moreTemplates,id:\.title) { sample in
                         Button { model.start(design:sample) } label: { Label(sample.title,systemImage:sample.icon) }
-                    }
-                    Divider()
-                    ForEach(Recipe.optionalTemplates,id:\.design.title) { entry in
-                        Button(entry.design.title + "  ·  Requires " + entry.requires) {
-                            model.start(design:entry.design)
-                        }
                     }
                 } label: { Text("More templates") }
                     .panelMenu().menuStyle(.borderlessButton).fixedSize().foregroundStyle(Color.violet)
-                    .help("More examples and their requirements")
+                    .help("More widgets using built-in Mac features")
             }
             starters
         }

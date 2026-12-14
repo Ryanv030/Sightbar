@@ -95,7 +95,14 @@ Open **Sliders → Create custom widget** or right-click the sunglasses and choo
 
 **Start from scratch** to combine your own readings and actions. Give the widget a name, choose a symbol and color, and use **Bar badge** to select the main reading. **Warn below** changes the color of low percentages.
 
-Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi**. The cards use sample values. Edit any part of the design and choose **Add to bar**. Review the readings and buttons, then choose **Save access**. For Bluetooth, also enable **Bluetooth** in **Integrations**. The custom widget shows connected and paired counts and has a **Manage devices** button. **More templates** lists other examples and their requirements.
+Under **Mac widgets**, pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi**. The cards use sample values. Edit any part of the design and choose **Add to bar**. Review the readings and buttons, then choose **Save access**. For Bluetooth, also enable **Bluetooth** in **Integrations**. The custom widget shows connected and paired counts and has a **Manage devices** button. Open **More templates** for four more built-in options.
+
+- **Date & time** shows the time in the bar and the date in the panel.
+- **Free space & uptime** shows available disk space and how long your Mac has been running.
+- **Volume & mute** opens volume controls and lets you toggle mute when your audio output supports it.
+- **Data usage** shows how much data your Mac has transferred today and since your last session reset.
+
+For designs that use specific apps or accessories, choose **Import** and select a [widget design](../WIDGETS.md#shareable-designs).
 
 ### Get ideas from any assistant
 
@@ -119,7 +126,7 @@ For data outside the built-in readings, **Local value** needs a separate source 
 ### Whisper Notes
 
 1. For a latest-note fallback, create **Sightbar Whisper Notes** in Apple Shortcuts with just [Whisper Notes](https://whispernotes.app/)’ **Get Last Transcription** action. Leave the text as output. Check the shortcut before enabling the integration because Sightbar runs it by name.
-2. In Studio, choose **More templates → Whisper Notes**. Save the widget and enable **Whisper Notes** in Integrations. Studio only shows sample text.
+2. In Studio, choose **Import** and select the downloaded [Whisper Notes design](../Examples/WhisperNotes.json). You can also choose **Start from scratch**, add the **Whisper Notes** reading and **Copy note** button, and give the widget a name. Save the widget and enable **Whisper Notes** in Integrations. Studio only shows sample text.
 3. Open the chevron beside **Notes** and use **Choose folder…** to select the storage folder shown in Whisper Notes. Select the folder containing `messages.json`. macOS may ask to allow access. If the library is unavailable, Sightbar tries the shortcut for one note. Choose the folder again if you move your library.
 4. Click **Notes** or press **Return** on it to copy the latest transcription and dismiss the bar. The chevron opens up to five recent notes, newest first. Click a row or use **Tab** and **Return** to copy the full transcription and close just the panel. **Refresh** reloads the list. Closing the panel clears the text from Sightbar.
 

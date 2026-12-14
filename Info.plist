@@ -5,7 +5,7 @@
 <key>CFBundleExecutable</key><string>Sightbar</string>
 <key>CFBundleIdentifier</key><string>io.github.sightbar.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleVersion</key><string>18</string>
 <key>CFBundleShortVersionString</key><string>0.13.0</string>
 <key>CFBundleIconFile</key><string>Sightbar</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>

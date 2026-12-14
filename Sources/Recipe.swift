@@ -164,19 +164,15 @@ struct Recipe: Codable,Equatable {
     }
     var supportsWarnings:Bool { readings.contains { $0 == .battery || $0 == .airpods || $0 == .codex } }
     var usesNetwork:Bool { readings.contains(where: { $0.isNetwork }) }
-    static let deskClock = Recipe(title:"Desk clock",tint:.lavender,readings:[.clock,.date],actions:[],warnBelow:0)
-    static let builtInExamples:[Recipe] = [
-        deskClock,
-        .init(title:"Mac status",tint:.peach,readings:[.storage,.uptime],actions:[],warnBelow:0),
+    // Keep the menu useful without extra apps, accounts or accessories.
+    static let dateAndTime = Recipe(title:"Date & time",tint:.lavender,readings:[.clock,.date],actions:[],warnBelow:0)
+    static let moreTemplates:[Recipe] = [
+        dateAndTime,
+        .init(title:"Free space & uptime",tint:.peach,readings:[.storage,.uptime],actions:[],warnBelow:0),
+        .init(title:"Volume & mute",tint:.sky,readings:[.volume],actions:[.volume,.mute],warnBelow:0),
+        .init(title:"Data usage",tint:.lime,readings:[.dataToday,.session],actions:[],warnBelow:0)
     ]
-    static let optionalTemplates:[(design:Recipe,requires:String)] = [
-        (.init(title:"AirPods & Volume",tint:.lime,readings:[.airpods,.volume],actions:[.bluetooth,.mute],warnBelow:20),"AirPods and Bluetooth"),
-        (.init(title:"Deep work",tint:.lavender,readings:[.focus,.clock,.tokens],actions:[.focus,.mute,.grok],warnBelow:0),"Token Meter and Grok Bot"),
-        (.init(title:"Budget",tint:.lime,readings:[.codex,.reset,.tokens,.week],actions:[.tokens],warnBelow:15),"Token Meter with Codex usage"),
-        (.init(title:"Vitals",tint:.peach,readings:[.fans,.battery,.storage,.uptime],actions:[.fans,.volume],warnBelow:15),"a Mac with fans and a battery"),
-        (whisper,"Whisper Notes app")
-    ]
-    static let starters = builtInExamples + macTemplates + optionalTemplates.map(\.design)
+    static let starters = moreTemplates + macTemplates
     var valid:Bool {
         title == title.trimmingCharacters(in:.whitespacesAndNewlines) && (1...32).contains(title.count)
         && !title.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
@@ -253,7 +249,7 @@ struct Recipe: Codable,Equatable {
         Bluetooth readings and controls need the Bluetooth integration. Do not assume a particular accessory.
         For Whisper Notes, whisper previews the latest transcription
         and copyNote copies its entire text. Always include whisper with copyNote. With just whisper and copyNote the panel offers up to five recent notes.
-        Use this JSON shape with your own combination. \(String(decoding:Recipe.deskClock.json,as:UTF8.self))
+        Use this JSON shape with your own combination. \(String(decoding:Recipe.dateAndTime.json,as:UTF8.self))
         Buttons require user interaction. No extra fields, scripts, file paths, URLs or permission grants.
         """
     }

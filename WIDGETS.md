@@ -2,7 +2,7 @@
 
 ## Shareable designs
 
-Open **Sliders → Create custom widget** to edit [Network](Examples/Network.json), [Bluetooth](Examples/Bluetooth.json), [CPU & GPU](Examples/Processors.json) or [Wi-Fi](Examples/WiFi.json). Or import [Desk check](Examples/DeskCheck.json) to combine several kinds of Mac readings. Other examples depend on your setup. [AirPods](Examples/AirPods.json) needs paired earbuds, [Deep work](Examples/DeepWork.json) uses Token Meter and Grok Bot, [Whisper Notes](Examples/WhisperNotes.json) uses the app of the same name and [Agent desk](Examples/AgentDesk.json) uses T3 Code and Token Meter.
+Open **Sliders → Create custom widget** to edit [Network](Examples/Network.json), [Bluetooth](Examples/Bluetooth.json), [CPU & GPU](Examples/Processors.json) or [Wi-Fi](Examples/WiFi.json). Or import [Desk check](Examples/DeskCheck.json) to combine several kinds of Mac readings. The **More templates** menu only uses built-in Mac features. The following designs are optional imports that depend on your setup. [AirPods](Examples/AirPods.json) needs paired earbuds, [Deep work](Examples/DeepWork.json) uses Token Meter and Grok Bot, [Whisper Notes](Examples/WhisperNotes.json) uses the app of the same name and [Agent desk](Examples/AgentDesk.json) uses T3 Code and Token Meter.
 
 No build tools or model are needed. Export from a saved widget or from Studio. Designs accept five required fields and an optional icon. The total file size is at most 8 KiB. Unknown fields are rejected.
 

@@ -38,7 +38,7 @@ import Carbon.HIToolbox
         precondition(prompt.contains("Preview widget"))
         precondition(prompt.contains("2–3") && prompt.contains("entirely in this chat"))
         precondition(prompt.contains("which apps or devices, if any") && prompt.contains("only built-in Mac readings"))
-        precondition(prompt.contains(String(decoding:Recipe.deskClock.json,as:UTF8.self)))
+        precondition(prompt.contains(String(decoding:Recipe.dateAndTime.json,as:UTF8.self)))
         precondition(!prompt.contains(String(decoding:Recipe.whisper.json,as:UTF8.self)))
         precondition(Recipe.Reading.allCases.allSatisfy { prompt.contains($0.rawValue + "=") })
         precondition(Recipe.Action.allCases.allSatisfy { prompt.contains($0.rawValue + "=") })
@@ -106,8 +106,19 @@ import Carbon.HIToolbox
         precondition(Recipe.bluetooth.usesBluetooth && Recipe.bluetooth.actions == [.bluetooth])
         precondition(Recipe.processors.pairedLoad && !Recipe.processors.supportsWarnings)
         precondition(Recipe.wifi.readings.allSatisfy(\.isWiFi) && !Recipe.wifi.usesNetwork)
-        precondition(Recipe.optionalTemplates.allSatisfy { !$0.requires.isEmpty })
-        precondition(Recipe.optionalTemplates.contains { $0.design == .whisper })
+        let nativeReadings:Set<Recipe.Reading> = [.clock,.date,.storage,.uptime,.volume,.dataToday,.session]
+        let nativeActions:Set<Recipe.Action> = [.volume,.mute]
+        precondition(Set(Recipe.starters.map(\.title)).count == Recipe.starters.count)
+        precondition(Set(Recipe.moreTemplates.flatMap(\.readings)) == nativeReadings)
+        precondition(Set(Recipe.moreTemplates.flatMap(\.actions)) == nativeActions)
+        for template in Recipe.moreTemplates {
+            precondition(template.valid && NSImage(systemSymbolName:template.icon,accessibilityDescription:nil) != nil)
+            studio.start(design:template)
+            precondition(studio.design == template && studio.designing && studio.editing == nil)
+        }
+        // Integration designs remain importable even though they are absent from the menu.
+        paste(String(decoding:Recipe.whisper.json,as:UTF8.self))
+        precondition(studio.design == .whisper && !studio.error)
         for example in Recipe.starters {
             paste("```JSON\r\n" + String(decoding:example.json,as:UTF8.self) + "\r\n```")
             precondition(studio.design == example && !studio.error)

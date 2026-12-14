@@ -73,7 +73,7 @@ Choose **Sliders → Create custom widget**. Try making [Desk check](Examples/De
 2. Pick an idea and copy the widget code. Press your bar shortcut or click the sunglasses to return. Paste into the box (⌘V) and choose **Preview widget** (⌘Return).
 3. Try the sample preview, edit the design and choose **Add to bar** or **Save to library**. Review the readings and buttons before you enable them.
 
-**On your own** — Pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi** under **Mac widgets**. Edit the design or choose **Add to bar** as it is. Choose **Start from scratch** to combine up to four readings and three buttons. **More templates** has ready-made examples and lists what each needs. The editor works offline. You can [share the finished design](WIDGETS.md) without including your live data, app bindings or permissions.
+**On your own** — Pick **Network**, **Bluetooth**, **CPU & GPU** or **Wi-Fi** under **Mac widgets**. Edit the design or choose **Add to bar** as it is. Choose **Start from scratch** to combine up to four readings and three buttons. **More templates** includes Date & time, Free space & uptime, Volume & mute and Data usage. These work without extra apps or accessories. The editor works offline. You can [share the finished design](WIDGETS.md) without including your live data, app bindings or permissions.
 
 <p align="center"><img src="Docs/custom-widget.png" width="612" alt="Desk check widget editor with a free space badge, a sample preview, and Focus and volume buttons"></p>
 

@@ -5,9 +5,9 @@
 <key>CFBundleExecutable</key><string>Sightbar</string>
 <key>CFBundleIdentifier</key><string>io.github.sightbar.app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>22</string>
+<key>CFBundleVersion</key><string>23</string>
 <key>CFBundleShortVersionString</key><string>0.14.0</string>
-<key>SightbarBeta</key><integer>2</integer>
+<key>SightbarBeta</key><integer>3</integer>
 <key>CFBundleIconFile</key><string>Sightbar</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Show connected and paired devices and manage connections you choose in Sightbar.</string>

@@ -19,6 +19,8 @@ struct Shelf: View {
     let permission: () -> Void
     let back: () -> Void
     let hint: (String?) -> Void
+    @GestureState private var reorder: Reorder?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var widgetHover:ShelfStop?
     @State private var hover: String?
     @State private var drag: String?
@@ -40,11 +42,8 @@ struct Shelf: View {
                 let layout = library.layout(available:model.available)
                 HStack(spacing:0) {
                     if layout.arrow > 0 { pageButton(layout,-1) }
-                    ForEach(layout.visible) { item in
-                        badge(item)
-                        if library.hasMenu(item) { chevron(item) }
-                        Rectangle().fill(.white.opacity(0.14)).frame(width:1,height:17)
-                            .frame(width:WidgetLibrary.divider)
+                    ForEach(Array(layout.visible.enumerated()),id:\.element.id) { index,item in
+                        pinnedWidget(item,index:index,layout:layout)
                     }
                     if layout.arrow > 0 {
                         Spacer(minLength:0)
@@ -73,6 +72,60 @@ struct Shelf: View {
         .preferredColorScheme(.dark)
         .onChange(of:model.group) { reset() }
         .onChange(of:model.query) { reset() }
+    }
+
+    // Keep the original layout stationary until release. Only the preview
+    // moves, so crossing a divider twice never writes an intermediate order.
+    private struct Reorder {
+        let source:Int
+        let target:Int
+        let translation:CGFloat
+        let stride:CGFloat
+
+        func offset(_ index:Int) -> CGFloat {
+            if index == source { return translation }
+            if source < index && index <= target { return -stride }
+            if target <= index && index < source { return stride }
+            return 0
+        }
+    }
+
+    private func pinnedWidget(_ item:Widget,index:Int,layout:WidgetLibrary.Layout) -> some View {
+        let moving = reorder?.source == index
+        func preview(_ value:DragGesture.Value) -> Reorder? {
+            guard (0...Self.height(model)).contains(value.location.y) else { return nil }
+            let start = WidgetLibrary.padding + layout.arrow
+            let stride = item.width + WidgetLibrary.divider
+            var left = start
+            var origin = start
+            var target = index
+            for (i,other) in layout.visible.enumerated() {
+                let midpoint = left + other.width/2
+                if i == index { origin = left }
+                if i < index && value.location.x <= midpoint { target -= 1 }
+                if i > index && value.location.x >= midpoint { target += 1 }
+                left += other.width + WidgetLibrary.divider
+            }
+            let x = min(left-stride,max(start,origin + value.translation.width))
+            return Reorder(source:index,target:target,translation:x-origin,stride:stride)
+        }
+        return HStack(spacing:0) {
+            badge(item)
+            if library.hasMenu(item) { chevron(item) }
+            Rectangle().fill(.white.opacity(0.14)).frame(width:1,height:17)
+                .frame(width:WidgetLibrary.divider)
+        }
+        .background(moving ? Color(0x413954) : .clear,in:RoundedRectangle(cornerRadius:12))
+        .offset(x:reorder?.offset(index) ?? 0)
+        .animation(reorder == nil || moving || reduceMotion ? nil : .easeOut(duration:0.12),value:reorder?.target)
+        .zIndex(moving ? 1 : 0)
+        .contentShape(Rectangle())
+        .highPriorityGesture(DragGesture(minimumDistance:5,coordinateSpace:.named("launcher"))
+            .updating($reorder) { value,state,_ in state = preview(value) }
+            .onEnded { value in
+                guard let drop = preview(value),drop.target != index else { return }
+                library.move(item,by:drop.target-index)
+            })
     }
 
     private func pageButton(_ layout:WidgetLibrary.Layout,_ step:Int) -> some View {

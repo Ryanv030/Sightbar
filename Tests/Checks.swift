@@ -67,6 +67,67 @@ import Carbon.HIToolbox
         print("Passed shortcut recording, migration, conflicts, fallback, disable, persistence and reset.")
     }
 
+    @MainActor static func checkShelfDrag() {
+        let suite = "SightbarDrag-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let model = GuestList(defaults:defaults,apps:[])
+        let library = WidgetLibrary(defaults:defaults)
+        let focus = Widget.app(library.focus.id)
+        library.toggle(focus)
+        let menu = library.persistent
+        var clicks = [ShelfStop]()
+        let shelf = Shelf(model:model,library:library,meters:Instruments(),launch:{ _,_ in },
+                          widget:{ _ in },activate:{ clicks.append($0) },permission:{},back:{},hint:{ _ in })
+        let window = LauncherWindow(contentRect:NSRect(x:0,y:0,width:Shelf.width(model,library),height:44),
+                                    styleMask:.borderless,backing:.buffered,defer:false)
+        let view = NSHostingView(rootView:shelf)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until:Date().addingTimeInterval(0.05))
+        func mouse(_ type:NSEvent.EventType,_ x:CGFloat,_ y:CGFloat = 22) {
+            window.sendEvent(NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:y),modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                context:nil,eventNumber:0,clickCount:1,pressure:1)!)
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until:Date().addingTimeInterval(0.02))
+        }
+        func x(_ item:Widget) -> CGFloat {
+            let row = library.layout(available:model.available)
+            return row.width/2 + row.offset(item)
+        }
+        let arrow = x(focus) + focus.width/2 - 12
+        mouse(.leftMouseDown,arrow)
+        mouse(.leftMouseUp,arrow)
+        precondition(clicks == [ShelfStop(widget:focus,menu:true)])
+        mouse(.leftMouseDown,arrow)
+        mouse(.leftMouseDragged,arrow-12)
+        mouse(.leftMouseDragged,x(.fans)-5)
+        precondition(library.pinned == [.fans,.sound,focus])
+        mouse(.leftMouseUp,x(.fans)-5)
+        precondition(library.pinned == [focus,.fans,.sound] && library.persistent == menu)
+        precondition(WidgetLibrary(defaults:defaults).pinned == library.pinned)
+        mouse(.leftMouseDown,x(focus))
+        mouse(.leftMouseDragged,x(.sound))
+        mouse(.leftMouseUp,x(.sound))
+        precondition(library.pinned == [.fans,.sound,focus])
+        mouse(.leftMouseDown,x(.fans))
+        mouse(.leftMouseDragged,x(.fans)+10)
+        mouse(.leftMouseUp,x(.fans)+10)
+        mouse(.leftMouseDown,x(.fans))
+        mouse(.leftMouseDragged,x(focus))
+        mouse(.leftMouseDragged,x(focus),-20)
+        mouse(.leftMouseUp,x(focus),-20)
+        precondition(library.pinned == [.fans,.sound,focus] && clicks.count == 1)
+        mouse(.leftMouseDown,x(.fans))
+        mouse(.leftMouseUp,x(.fans))
+        precondition(clicks.last == ShelfStop(widget:.fans))
+        print("Passed active bar clicks, bidirectional dragging and independent saved order.")
+    }
+
     @MainActor static func checkPanelKeys() {
         var actions = [String]()
         let window = LauncherWindow(contentRect:NSRect(x:0,y:0,width:240,height:180),styleMask:.borderless,backing:.buffered,defer:false)
@@ -326,6 +387,7 @@ import Carbon.HIToolbox
         try checkWidgetAccess()
         try checkReleases()
         checkPanelKeys()
+        checkShelfDrag()
         checkReadingHelp()
         try checkCanvas()
         checkWidgets()
